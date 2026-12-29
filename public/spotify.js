@@ -1,0 +1,92 @@
+// Public PKCE client. No shared secret. Tokens live only for this page session.
+const redirect = location.origin + location.pathname
+const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','')
+const nonce = () => encode(crypto.getRandomValues(new Uint8Array(48)))
+let client, access, refresh, expires, device
+export function disconnect(){client=access=refresh=expires=device=undefined}
+export function connected(){return !!access}
+
+export async function authorize(id) {
+  if(!/^[a-z0-9]{32}$/i.test(id)) throw Error('client')
+  const state=nonce(), verifier=nonce()
+  const challenge=encode(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))))
+  sessionStorage.oauth=JSON.stringify({id,state,verifier})
+  location.assign('https://accounts.spotify.com/authorize?'+new URLSearchParams({
+    client_id:id,response_type:'code',redirect_uri:redirect,state,code_challenge:challenge,
+    code_challenge_method:'S256',scope:'playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state'
+  }))
+}
+async function exchange(params){
+  const res=await fetch('https://accounts.spotify.com/api/token',{method:'POST',
+    body:new URLSearchParams({client_id:client,...params})})
+  if(!res.ok){disconnect();throw Error('auth')}
+  const data=await res.json()
+  access=data.access_token
+  refresh=data.refresh_token||refresh
+  expires=Date.now()+1000*(data.expires_in-60)
+}
+export async function callback(){
+  const q=new URLSearchParams(location.search)
+  if(!q.has('code')&&!q.has('error'))return false
+  history.replaceState(null,'',redirect)
+  const auth=JSON.parse(sessionStorage.oauth||'null')
+  delete sessionStorage.oauth
+  if(!auth||auth.state!==q.get('state')||!q.has('code'))throw Error('auth')
+  client=auth.id
+  await exchange({grant_type:'authorization_code',code:q.get('code'),redirect_uri:redirect,code_verifier:auth.verifier})
+  localStorage.clientId=client
+  return true
+}
+async function api(path,body,retry=true) {
+  if(!access)throw Error('auth')
+  if(Date.now()>=expires&&refresh)await exchange({grant_type:'refresh_token',refresh_token:refresh})
+  const res=await fetch('https://api.spotify.com/v1/'+path,{
+    headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},
+    ...(body===undefined?{}:{method:'PUT',body:body===null?undefined:JSON.stringify(body)})
+  })
+  if(res.status===401&&retry&&refresh){
+    expires=0
+    return api(path,body,false)
+  }
+  if(res.status===401){disconnect();throw Error('auth')}
+  if(!res.ok)throw Error(String(res.status))
+  return res.status===204||body!==undefined?null:res.json()
+}
+async function pages(path){
+  const all=[]
+  for(let offset=0;;){
+    const r=await api(path+'?limit=50&offset='+offset)
+    all.push(...r.items.filter(Boolean))
+    if(!r.next||!r.items.length)return all
+    offset+=r.items.length
+  }
+}
+export const playlists=()=>pages('me/playlists')
+export async function tracks(id){
+  const base='playlists/'+encodeURIComponent(id)
+  let rows
+  try{rows=await pages(base+'/items')}catch(e){
+    if(e.message!=='404')throw e
+    rows=await pages(base+'/tracks')
+  }
+  const unique=new Map()
+  for(const row of rows){
+    const a=row.item||row.track
+    if(!a?.id||!a.artists?.length||a.is_local||a.is_playable===false||!/^spotify:track:[a-zA-Z0-9]+$/.test(a.uri))continue
+    const artist=a.artists.map(x=>x.name).join(', ')
+    const key=a.external_ids?.isrc||(artist+' — '+a.name).toLowerCase()
+    if(!unique.has(key))unique.set(key,{id:a.id,name:a.name,y:Number(a.album?.release_date?.slice(0,4))||0,artist,uri:a.uri})
+  }
+  if(unique.size<11)throw Error('short')
+  return [...unique.values()]
+}
+export async function play(track){
+  const state=await api('me/player')
+  if(!state?.device?.id||state.device.is_restricted)throw Error('device')
+  device=state.device.id
+  await api('me/player/play?device_id='+encodeURIComponent(device),{uris:[track.uri]})
+}
+export async function pause(){
+  if(device)await api('me/player/pause?device_id='+encodeURIComponent(device),null)
+  device=null
+}

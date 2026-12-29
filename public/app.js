@@ -1,0 +1,202 @@
+import {Match} from './game.js'
+import {demo} from './demo.js'
+import * as spotify from './spotify.js'
+
+const $=s=>document.querySelector(s)
+const main=$('main'), audio=new Audio(), dialog=$('dialog')
+let fr=(localStorage.lang||navigator.language).startsWith('fr')
+const t=(a,b)=>fr?b:a
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
+const btn=(action,text,cls='',disabled=false)=>`<button class="${cls}" data-action="${action}" ${disabled?'disabled':''}>${text}</button>`
+const tab=(action,label,on)=>`<button data-action="${action}" aria-pressed="${on}">${label}</button>`
+const primary=(k,s)=>btn(k,s+'<span>→</span>','primary')
+const label=a=>esc(a.name)+' · '+esc(a.artist)
+let screen='home', game, tracks=[], lists=[], selection='', playing=false, busy=false, heard=false
+let client=localStorage.clientId||'', live=false
+let skill=Number(localStorage.skill??1)
+function message(e){
+  const errors={
+    client:t('Enter your public Spotify Client ID.','Saisis ton Client ID Spotify public.'),
+    auth:t('Please reconnect to Spotify.','Reconnecte-toi à Spotify.'),
+    short:t('Choose a playlist with 11 or more distinct playable songs.','Choisis une playlist avec au moins 11 titres différents disponibles.'),
+    pause:t('Pause Spotify manually, then retry your action.','Mets Spotify en pause manuellement, puis réessaie.'),
+    device:t('Start Spotify on this phone, pause it, then retry here.','Lance Spotify sur ce téléphone, mets en pause puis réessaie ici.'),
+    '403':t('Check Premium, app access and playlist ownership.','Vérifie Premium, l’accès et le propriétaire de la playlist.'),
+    '404':t('Check your active Spotify device or choose a playlist you own.','Vérifie ton lecteur Spotify ou choisis ta propre playlist.'),
+    '429':t('Spotify is busy. Wait a moment before retrying.','Spotify est occupé. Attends avant de réessayer.'),
+    'Invalid deck':t('Check the release years.','Vérifie les années.')
+  }
+  $('#msg').textContent=errors[e.message]||t('Action failed. Check your connection and retry.','Échec. Vérifie ta connexion et réessaie.')
+}
+function home(){
+ const levels=fr?['Relax','Normal','Expert']:['Chill','Normal','Expert']
+ return `<section class="poster"><h1>${t('Play it.<br>Place it.','Écoute.<br>Classe.')}</h1><img src="icon.png" alt=""></section>
+ <h2>${t('You vs. Nova','Toi contre Nova')}</h2>
+ <div class="row tabs">${levels.map((l,i)=>tab('level'+i,l,skill===i)).join('')}</div>
+ <p>${t('Beat the computer to 10 correct placements.','Place 10 titres avant ton adversaire virtuel.')}</p>
+ <h2>${t('Pick a mix','Choisis un mix')}</h2>
+ <div class="row mix">${tab('demo','<em>♫</em>Time Warp',!live)}${tab('spotify','<em>≋</em>Spotify Premium',live)}</div>
+ ${live?connection():`<p>${t('Guess the era of 12 original clips. Artists and years are fictional.','Devine l’époque de 12 extraits originaux. Artistes et dates fictifs.')}</p>${primary('start',t('Play solo','Jouer en solo'))}`}`
+}
+function connection(){
+ if(!spotify.connected())return `<p>${t('Use your playlists and control Spotify on your active device. Playback may replace your queue.','Utilise tes playlists et contrôle Spotify sur ton appareil actif. La file peut être remplacée.')}</p>
+ <label>Client ID<input id="client" value="${esc(client)}" placeholder="${t('Public ID only','Identifiant public uniquement')}" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
+ ${primary('connect',t('Connect Spotify','Connexion Spotify'))}`
+ return `<p>${t('Choose a playlist you own. At least 11 songs.','Choisis ta propre playlist d’au moins 11 titres.')}</p>
+ <select id="list" aria-label="Playlist">${lists.map(a=>`<option value="${esc(a.id)}" ${selection===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select>
+ ${lists.length?primary('load',t('Review dates','Vérifier les dates')):primary('refresh',t('Refresh','Actualiser'))}
+ ${btn('logout',t('Disconnect','Déconnexion'))}`
+}
+function review(){
+ return btn('home','←')+'<h2>'+t('Original release years','Années de sortie')+'</h2><p>'+t('Check for reissues. Edits apply only to this game.','Vérifie les rééditions. Corrections pour cette partie uniquement.')+'</p>'+
+ tracks.map((a,i)=>`<label class="row"><small>${label(a)}</small><input class="year" type="number" inputmode="numeric" min="1850" max="${new Date().getFullYear()}" data-year="${i}" value="${a.y||''}"></label>`).join('')+
+ '<div class="sticky">'+primary('start',t('Play solo','Jouer en solo'))+'</div>'
+}
+function points(name,cards,cls=''){
+ const n=cards.length-1
+ return `<div class="points ${cls}">${name}<b>${n}/10</b><div class="bar">${Array.from({length:10},(_,i)=>'<span class="'+(i<n?'on':'')+'"></span>').join('')}</div></div>`
+}
+function range([a,b]){
+ if(!a)return t('Before ','Avant ')+b
+ if(!b)return t('After ','Après ')+a
+ return a+' – '+b
+}
+function timeline(cards,name){
+ return '<details><summary>'+name+'</summary>'+cards.map(a=>'<p><b>'+a.y+'</b> · '+label(a)+'</p>').join('')+'</details>'
+}
+function board(){
+ return '<div class="row">'+points(t('You','Toi'),game.you)+points('Nova',game.cpu,'cpu')+btn('exit','×','round')+'</div>'+
+ (game.result?answer():question())+timeline(game.you,t('Your timeline','Ta frise'))+timeline(game.cpu,t('Nova’s timeline','Frise de Nova'))
+}
+function question(){
+ const {slot,you,canSkip}=game
+ const neighbor=(a,key,arrow)=>btn(key,a?a.y+'<small>'+esc(a.name)+'</small>':arrow,'',!a)
+ return `<section class="art" data-drag><small>${t('Mystery track','Titre mystère')} · ${game.round}</small>
+ <img class="${playing?'playing':''}" src="icon.png" alt="">
+ ${btn(playing?'pause':'play',playing?'Ⅱ Pause':heard?t('↻ Replay','↻ Réécouter'):t('▶︎ Play track','▶︎ Écouter'),'play')}</section>
+ <div class="row center"><small>${t('Drag to place or tap a year','Glisse ou touche une année')}</small>${btn('skip',t('Skip »','Passer »'),'',!canSkip)}</div>
+ <div class="row slots">${neighbor(you[slot-1],'left','←')}<div data-drag class="mystery">?</div>${neighbor(you[slot],'right','→')}</div>
+ <div class="row center">${btn('left','←','round',!slot)}<b aria-live="polite">${range(game.bounds)}</b>${btn('right','→','round',slot===you.length)}</div>
+ ${btn('lock',t('Lock it in ✓','Valider ✓'),'primary',!heard)}`
+}
+function answer(){
+ const {you,cpu}=game.result, a=you.track
+ const outcome={you:t('You win!','Victoire !'),cpu:t('Nova wins','Nova gagne'),tie:t('It’s a tie!','Égalité !')}
+ const outcomeText=outcome[game.winner]||(you.hit?t('Right on!','Bien joué !'):t('Missed it','Raté'))
+ const row=(name,r)=>`<div class="result"><div class="row">${name}<span class="ahead">${range(r.bounds)}</span><span class="chip">${r.hit?'+1':'+0'}</span></div>
+ ${r.track!==a?'<p>'+t('Different draw','Autre titre')+' · '+r.track.y+' · '+label(r.track)+'</p>':''}</div>`
+ return `<section class="answer ${you.hit?'':'miss'}"><div class="kicker">${outcomeText}</div><strong>${a.y}</strong><h2>${esc(a.name)}</h2>
+ <p>${esc(a.artist)}</p>${live?'<a target="_blank" rel="noopener" href="https://open.spotify.com/track/'+encodeURIComponent(a.id)+'">Spotify ↗</a>':'<small>'+t('Fictional year','Année fictive')+'</small>'}</section>
+ ${row(t('You','Toi'),you)}${row('Nova',cpu)}
+ ${game.winner?primary('start',t('Rematch','Rejouer'))+btn('home',t('New game','Nouvelle partie')):primary('next',t('Next song','Titre suivant'))}`
+}
+function move(n){
+ game.place(n)
+ const html=document.createElement('template')
+ html.innerHTML=question()
+ const slots=$('.slots')
+ slots.replaceWith(html.content.querySelector('.slots'))
+ const arrows=$('[aria-live]').parentElement
+ arrows.replaceWith(html.content.querySelector('[aria-live]').parentElement)
+}
+function draw(){
+ $('#lang').textContent=fr?'EN':'FR'
+ document.documentElement.lang=fr?'fr':'en'
+ main.innerHTML=screen==='home'?home():screen==='review'?review():board()
+}
+function rules(){
+ dialog.innerHTML='<h2>'+t('How to play','Règles du jeu')+'</h2><p>'+t(
+ 'You and Nova start with one free song. Listen, then drag the card left for earlier or right for later. Use the arrows for single steps. Either side of an equal year counts.',
+ 'Vous commencez avec un titre gratuit. Écoute puis glisse à gauche pour remonter le temps ou à droite pour avancer. Les flèches permettent d’ajuster. Les deux côtés d’une même année sont acceptés.')+'</p><p>'+t(
+ 'Nova guesses before you move. Both timelines grow separately. If Nova already has your song, it draws another. First to ten points wins. Reaching ten together is a draw.',
+ 'Nova joue avant toi. Chaque frise évolue séparément. Si Nova possède déjà ton titre, un autre lui est attribué. Objectif 10 points. Égalité si vous y arrivez ensemble.')+'</p><form method="dialog"><button class="primary">'+t('Got it','Compris')+'</button></form>'
+ dialog.showModal()
+}
+async function play(){
+ if(live)await spotify.play(game.track)
+ else{audio.src='Samples/'+game.track.id+'.m4a';await audio.play()}
+ heard=playing=true
+}
+async function stop(){
+ if(playing&&live){
+   try{await spotify.pause()}catch(e){
+     playing=false
+     draw()
+     throw Error('pause')
+   }
+ }
+ audio.pause()
+ playing=false
+}
+audio.onended=()=>{playing=false;if(screen==='board')draw()}
+async function refresh(){lists=await spotify.playlists();selection=lists[0]?.id||''}
+async function act(k){
+ if(k==='demo'||k==='spotify')live=k==='spotify'
+ if(k.startsWith('level')){skill=Number(k.at(-1));localStorage.skill=skill}
+ if(k==='connect')return spotify.authorize(client.trim())
+ if(k==='refresh')await refresh()
+ if(k==='logout'){spotify.disconnect();lists=[];tracks=[];client='';delete localStorage.clientId}
+ if(k==='load'){
+   tracks=await spotify.tracks(selection)
+   screen='review'
+ }
+ if(k==='start'){game=new Match(live?tracks:demo,skill);screen='board';heard=false}
+ if(k==='home'){screen='home';game=null}
+ if(k==='exit'){
+   if(!confirm(t('End this game?','Quitter la partie ?')))return
+   try{await stop()}finally{screen='home';game=null;playing=false;draw()}
+ }
+ if(k==='play')await play()
+ if(['pause','skip','lock'].includes(k))await stop()
+ if(k==='skip'){game.skip();heard=false}
+ if(k==='left'||k==='right')return move(game.slot+(k==='left'?-1:1))
+ if(k==='lock'&&heard)game.confirm()
+ if(k==='next'){game.next();heard=false}
+ draw()
+ if(['load','start','exit','lock','next','home'].includes(k))scrollTo(0,0)
+}
+async function run(fn){
+ if(busy)return
+ busy=true
+ $('#msg').textContent=''
+ main.inert=true
+ try{await fn()}catch(e){
+   if(screen==='home')draw()
+   message(e);scrollTo(0,0)
+ }finally{busy=false;main.inert=false}
+}
+main.onclick=e=>{
+ const k=e.target.closest('button')?.dataset.action
+ if(k)run(()=>act(k))
+}
+$('#lang').onclick=()=>{if(!busy){fr=!fr;localStorage.lang=fr?'fr':'en';draw()}}
+$('#help').onclick=rules
+main.oninput=e=>{
+ const el=e.target
+ if(el.id==='client')client=el.value
+ if(el.id==='list')selection=el.value
+ if('year'in el.dataset)tracks[el.dataset.year].y=Number(el.value)
+}
+let drag
+main.onpointerdown=e=>{
+ const el=e.target.closest('[data-drag]')
+ if(!el||busy||e.target.closest('button')||!e.isPrimary)return
+ drag={el,x:e.clientX}
+ el.setPointerCapture(e.pointerId)
+}
+main.onpointermove=e=>{
+ if(!drag)return
+ const shift=Math.max(-65,Math.min(65,e.clientX-drag.x))
+ drag.el.style.transform='translateX('+shift+'px) rotate('+shift/14+'deg)'
+}
+main.onpointerup=e=>{
+ if(!drag)return
+ drag.el.style.transform=''
+ if(!busy&&screen==='board'&&!game.result)move(game.slot+Math.round((e.clientX-drag.x)/55))
+ drag=null
+}
+main.onpointercancel=()=>{if(drag)drag.el.style.transform='';drag=null}
+run(async()=>{
+ if(await spotify.callback()){live=true;await refresh()}
+ draw()
+})

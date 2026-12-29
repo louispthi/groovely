@@ -1,0 +1,47 @@
+"""Run while the local preview is on port 3000. Requires Python Playwright and Chromium."""
+from playwright.sync_api import sync_playwright
+import os
+with sync_playwright() as p:
+ b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM','/usr/bin/chromium'))
+ t=b.new_page(viewport={'width':390,'height':844},locale='en-CA')
+ t.set_default_timeout(4500)
+ errors=[]
+ t.on('pageerror',lambda e:errors.append(str(e)))
+ t.goto('http://127.0.0.1:3000/')
+ def tap(k): t.locator('[data-action="'+k+'"]').click()
+ def snap(name):
+  if os.environ.get('SHOTS'):t.screenshot(path=os.environ['SHOTS']+'/'+name+'.png',full_page=True)
+ snap('home')
+ tap('level0');tap('start')
+ snap('guess')
+ assert t.locator('[data-action=lock]').is_disabled()
+ tap('play');t.wait_for_selector('.playing');t.wait_for_timeout(500)
+ t.mouse.move(145,200);t.mouse.down();t.mouse.move(265,200,steps=6);t.mouse.up()
+ assert t.locator('main').inner_text().find('After ')>=0
+ tap('lock');snap('reveal')
+ tap('next');t.locator('#lang').click()
+ assert 'TITRE MYSTÈRE' in t.locator('main').inner_text().upper()
+ t.set_viewport_size({'width':320,'height':568})
+ assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+ t.on('dialog',lambda d:d.accept())
+ tap('exit')
+ t.locator('#lang').click()
+ rows=[dict(item=dict(id=str(i),uri='spotify:track:'+str(i),name='Example '+str(i),artists=[dict(name='Mock')],album=dict(release_date=str(1990+i)))) for i in range(12)]
+ requests=[]
+ def api(route):
+  url=route.request.url
+  requests.append(url)
+  if '/token' in url:route.fulfill(json=dict(access_token='fake',expires_in=3600))
+  elif '/me/playlists' in url:route.fulfill(json=dict(items=[dict(name='My playlist',id='abc')]))
+  elif '/items' in url:route.fulfill(json=dict(items=rows))
+  elif url.endswith('/me/player'):route.fulfill(json=dict(device=dict(id='test')))
+  else:route.fulfill(status=204)
+ t.route('https://api.spotify.com/**',api)
+ t.route('https://accounts.spotify.com/api/token',api)
+ t.evaluate("sessionStorage.oauth=JSON.stringify({id:'fake',verifier:'test',state:'test'})")
+ t.goto('http://127.0.0.1:3000/?code=test&state=test')
+ tap('load');tap('start');tap('play');tap('lock')
+ assert '/play?' in requests[-2] and '/pause?' in requests[-1]
+ assert not errors,errors
+ print('PASS local playback UI, drag, reveal, resize, French, exit, mocked Spotify login and remote')
+ b.close()
