@@ -35,7 +35,9 @@ jobs:
           server=$!
           trap 'kill "$server"' EXIT
           curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:3000/ >/dev/null
-          CHROMIUM="$(command -v google-chrome)" python3 tests/smoke.py
+          export CHROMIUM="$(command -v google-chrome)"
+          python3 tests/smoke.py
+          python3 tests/login.py
 
   deploy:
     name: Update PlanetHoster

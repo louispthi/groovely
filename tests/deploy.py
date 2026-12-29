@@ -84,6 +84,53 @@ exec python3 -I "$HOME/.groovely-deploy/receive.py" receive''')
                     self.assertEqual(path.read_bytes(),data)
         self.assertIn(self.sha[:12],(self.site/'index.html').read_text())
 
+    def prepare_login(self):
+        self.auth.write_text("# N0C settings\n"+Path("install.sh").read_text().split("<<RULES\n")[1]
+                             .split("\nRULES")[0].replace("$credentials", str(self.home/".groovely-passwd")))
+        password = self.home/'.groovely-passwd'
+        password.write_text('groovely:$2y$11$'+'A'*53)
+        password.chmod(0o644)
+        self.mock('curl','''path=${!#}
+name=${path#https://groovely.louispthibault.ca/}
+if grep -q 'Require valid-user' "$HOME/groovely/.htaccess"; then echo -n 401
+elif [[ -z "$name" ]]; then printf "X-Groovely: login\\n200"
+elif [[ "$name" == app.js || "$name" == Samples/* ]]; then echo -n 401
+else cat "$HOME/.groovely-deploy/game/$name"; fi''')
+        self.state=self.home/'.groovely-deploy'
+        self.state.chmod(0o700)
+
+    def activate_login(self):
+        return subprocess.run([sys.executable,'-I','server/activate.py'],env=self.env,capture_output=True,text=True)
+
+    def test_login_upgrade_and_next_publish(self):
+        self.prepare_login()
+        result=self.activate_login()
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn('# N0C settings',self.auth.read_text())
+        self.assertNotIn('Require valid-user',self.auth.read_text())
+        self.assertEqual((self.home/'.groovely-passwd').stat().st_mode & 0o777,0o600)
+        self.assertEqual({p.name for p in self.site.iterdir()},{'.htaccess','gate.php'})
+        self.assertNotEqual(self.activate_login().returncode,0)
+        (self.state/'game'/'app.js').write_text('old')
+        result=self.publish()
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn(self.sha[:12],(self.state/'game'/'app.js').read_text())
+        self.assertFalse((self.site/'app.js').exists())
+        self.mock('curl','echo -n 200')
+        self.assertNotEqual(self.publish().returncode,0)
+
+    def test_login_activation_rollback(self):
+        self.prepare_login()
+        self.mock('curl','echo -n 401')
+        before=self.snapshot()
+        result=self.activate_login()
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('Restored the original password prompt',result.stdout)
+        self.assertEqual((self.home/'.groovely-passwd').stat().st_mode & 0o777,0o644)
+        self.assertFalse((self.state/'game').exists())
+        for path, data in before.items():
+            self.assertEqual(path.read_bytes(),data)
+
     def test_unconfigured(self):
         del self.env['PH_DEPLOY_KEY']
         self.assertEqual(self.publish().returncode,0)

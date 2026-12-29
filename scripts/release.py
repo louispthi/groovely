@@ -16,6 +16,7 @@ MAX_BYTES = 32 * 1024 * 1024
 ALLOWED = re.compile(r"(?:index\.html|manifest\.webmanifest|[a-zA-Z0-9_-]+\.(?:css|js|png)|Samples/[0-9]+\.m4a)")
 REQUIRED = {"index.html", "manifest.webmanifest", "style.css", "icon.png",
             "app.js", "spotify.js", "demo.js", "game.js",
+            "entry.js", "entry.css", "record.js", "type.css",
             *(f"Samples/{n}.m4a" for n in range(12))}
 
 
@@ -53,14 +54,21 @@ def pack(commit):
     return output.getvalue()
 
 
-def private_site():
+def private_site(gated=False):
     for path in ("/", "/app.js", "/Samples/0.m4a"):
-        code = subprocess.check_output(["curl", "-q", "-sS", "--max-time", "15",
-                                        "-o", "/dev/null", "-w", "%{http_code}", SITE+path])
-        require(code == b"401", "Expected HTTPS password protection at "+path)
+        args = ["curl", "-q", "-sS", "--max-time", "15", "-o", "/dev/null", "-w", "%{http_code}"]
+        if gated:
+            args += ["-D", "-"]
+        result = subprocess.check_output(args + [SITE+path])
+        expected = b"200" if gated and path == "/" else b"401"
+        require(result.endswith(expected), "Expected HTTPS protection at " + path)
+        if gated:
+            require(b"www-authenticate:" not in result.lower(), "Unexpected browser password prompt")
+            if path == "/":
+                require(b"x-groovely: login" in result.lower(), "Missing login screen")
 
 
-def publish(root, files, work):
+def publish(root, files, work, gated=False):
     # A temporary sibling keeps unfinished files out of the site and on the same volume.
     staged, old = work / "new", work / "old"
     for name in files:
@@ -74,7 +82,7 @@ def publish(root, files, work):
             backup = old / name
             backup.parent.mkdir(exist_ok=True, parents=True)
             shutil.copy2(dest, backup)
-    private_site()
+    private_site(gated)
     replaced = []
     try:
         for name in sorted(files, key=lambda n: (n == "index.html", n == "app.js", n)):
@@ -82,7 +90,7 @@ def publish(root, files, work):
             replaced.append(name)
         for name in files:
             require((root / name).read_bytes() == files[name], "Content verification failed")
-        private_site()
+        private_site(gated)
     except Exception:
         for name in reversed(replaced):
             if (old / name).exists():
@@ -93,14 +101,8 @@ def publish(root, files, work):
 
 
 def receive(home, stream):
-    root, state = home / "groovely", home / ".groovely-deploy"
-    require(all(d.is_dir() and not d.is_symlink() for d in (root, root / "Samples", state)),
-            "Install Groovely first. Symlink directories not supported")
-    auth = root / ".htaccess"
-    require(auth.is_file() and not auth.is_symlink() and
-            'AuthName "Groovely"' in auth.read_text() and
-            'Require valid-user' in auth.read_text() and (home / ".groovely-passwd").is_file(),
-            "Groovely password protection missing")
+    state = home / ".groovely-deploy"
+    require(state.is_dir() and not state.is_symlink(), "Missing deployment directory")
     raw = stream.read(MAX_BYTES+1)
     require(len(raw) <= MAX_BYTES, "Upload too large")
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
@@ -112,8 +114,23 @@ def receive(home, stream):
         files = {name:z.read(name) for name in z.namelist()}
     with (state / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        web = home / "groovely"
+        gated = (state / "game").exists()
+        root = state / "game" if gated else web
+        require(all(d.is_dir() and not d.is_symlink() for d in (web, root, root / "Samples")),
+                "Install Groovely first. Symlink directories not supported")
+        auth = web / ".htaccess"
+        require(auth.is_file() and not auth.is_symlink() and (home / ".groovely-passwd").is_file(),
+                "Groovely password protection missing")
+        rules = auth.read_text()
+        if gated:
+            require("# Groovely session gate" in rules and (web / "gate.php").is_file(),
+                    "Session protection missing")
+        else:
+            require('AuthName "Groovely"' in rules and 'Require valid-user' in rules,
+                    "Basic authentication missing")
         with tempfile.TemporaryDirectory(dir=state) as work:
-            publish(root, files, Path(work))
+            publish(root, files, Path(work), gated)
     print(f"Verified {len(files)} files and HTTPS authentication.")
 
 

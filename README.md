@@ -1,6 +1,6 @@
 # Groovely · Solo
 
-A private, bilingual, mobile-first game. Play against Nova on one phone. No dependencies or build step. Serve only the contents of public over HTTPS. No Swift or Xcode required.
+A private, bilingual, mobile-first game. Play against Nova on one phone. The game runs directly in the browser. Hosted sign-in uses PHP on PlanetHoster. No Swift or Xcode required.
 
 ## Personal deployment
 
@@ -14,7 +14,7 @@ A private, bilingual, mobile-first game. Play against Nova on one phone. No depe
        bash "$HOME/groovely-setup/install.sh"
 
 5. Save the generated username and password in a password manager. This is a login for the game only. Don't send it in chat. The installer sets up HTTP Basic authentication, then checks via HTTPS that requests without credentials get HTTP 401 and authenticated requests can read a random marker. Once verified, it copies the site files, checks the root, JavaScript and sample audio and verifies the index. If it stops, share just the error message, with any credentials and private paths hidden. Do not delete any existing site or weaken permissions. The script requires Bash, OpenSSL, curl, PHP CLI or Perl with bcrypt, and a server supporting Apache-style .htaccess. It is for first install only. Keep the hidden .groovely-passwd in your home directory, outside the site.
-6. Test in private browsing. Confirm the game requires the generated password before playing. After a successful installation the uploaded setup ZIP and extracted groovely-setup staging folder are no longer needed. Keep the separate groovely website folder.
+6. Test in private browsing. Confirm the game requires the generated password before playing. Keep the setup folder until automatic updates have been enabled. Keep the separate groovely website folder permanently.
 7. Open https://groovely.louispthibault.ca/ in Safari. Play Time Warp first. For Spotify use the exact root address including its trailing slash. Avoid an index.html suffix. Use Safari's Share → Add to Home Screen to install. Start authorization inside the same browsing context and avoid changing tabs during the redirect.
 8. For the remote, register a Web API app in the Spotify developer dashboard with exactly https://groovely.louispthibault.ca/ as redirect URI. Use only the public Client ID. The browser remembers the Client ID and difficulty. PKCE state is retained in session storage during login. Access and refresh tokens stay in memory. Reloading ends the game and requires a new connection.
 9. Use Spotify Premium on a device you control. Start a song and pause in Spotify to activate it. Select your own playlist in Groovely. Check the album dates for reissues. Correct them before play. Need 11 or more distinct playable songs with dates. Try 40+ to avoid repeats. Playback replaces the current queue, and Spotify may advance if left running. Keep Now Playing out of view. If playback fails, pause manually in Spotify. Close or disconnect after a session.
@@ -40,6 +40,22 @@ The workflow pins the SSH identity for `node5-ca.n0c.com:5022` using the host ke
 Only give repository write access to people you trust to deploy the site. To disable updates, delete the `PH_DEPLOY_KEY` secret and remove the specific `groovely-actions` entry from the hosting account's authorized keys.
 
 N0C references: [domain management](https://kb.n0c.com/en/knowledge-base/domain-management/), [file manager](https://kb.n0c.com/en/knowledge-base/n0c-filemanager/), [terminal](https://kb.n0c.com/en/knowledge-base/how-to-use-the-mg-panel-terminal/), [SSL](https://kb.n0c.com/en/knowledge-base/managing-ssl-tls/).
+
+### Activate the Groovely login once on N0C
+
+First confirm the Actions deployment with the entry screen assets succeeded. The original Basic login stays active until this step. The GitHub key is limited to static assets, so only the hosting account owner can change the authentication code.
+
+In a copy of this release outside the web root, run the following command in the N0C terminal. Use Python 3.9+ and a PHP 8 web handler that runs as the hosting account. Keep the N0C internal HTTPS redirect on.
+
+    PATH=/opt/alt/python312/bin:$PATH python3 -I server/activate.py
+
+The activation script takes the deployment lock, keeps N0C settings, moves the game to `~/.groovely-deploy/game`, tightens the password file to mode 600 and installs the PHP entry point and updated static receiver. It checks HTTPS responses, the login scripts and anonymous denial of private assets. A failed verification restores the previous prompt and receiver. The static deployment cannot update the PHP controller, server rules or session directory. Never upload a full source archive into a web root.
+
+Use the original game password alone as the access code. Remember me creates a 90-day session for this browser. Unchecked sign-ins expire at browser session end or after 12 hours, whichever comes first. The Secure, HttpOnly, SameSite=Lax cookie is limited to this host. The game home screen has a sign-out action that revokes this session. Other devices keep their own sessions. The Spotify connection has its own lifetime.
+
+Verify in a private window that the HTTP address redirects to HTTPS and the page shows the ticket, with no browser password dialog. Before login, the homepage should return 200 with `X-Groovely: login`, while app.js and sample audio return 401 without a Basic challenge. Sign in, play a sample, then sign out. The shared code belongs only in the login field. Never commit it to Git or send it in chat.
+
+Run `python3 tests/login.py` with Docker, Chromium and Python Playwright to exercise Apache and PHP with a disposable HTTPS site. The login uses Outfit and a wordmark drawn from Shrikhand. Font licenses are included in `licenses/`.
 
 ## How Nova plays
 

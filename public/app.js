@@ -5,6 +5,8 @@ import * as spotify from './spotify.js'
 const $=s=>document.querySelector(s)
 const main=$('main'), audio=new Audio(), dialog=$('dialog')
 let fr=(localStorage.lang||navigator.language).startsWith('fr')
+const gated=document.documentElement.hasAttribute('data-private')
+if(gated)window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 const t=(a,b)=>fr?b:a
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
 const btn=(action,text,cls='',disabled=false)=>`<button class="${cls}" data-action="${action}" ${disabled?'disabled':''}>${text}</button>`
@@ -16,6 +18,7 @@ let client=localStorage.clientId||'', live=false
 let skill=Number(localStorage.skill??1)
 function message(e){
   const errors={
+    signout:t('Couldn’t sign out. Check your connection and try again.','Déconnexion impossible. Vérifie ta connexion et réessaie.'),
     client:t('Enter your public Spotify Client ID.','Saisis ton Client ID Spotify public.'),
     session:t('Login session lost. Start and finish sign-in in the same Safari tab.','Session perdue. Utilise le même onglet Safari du début à la fin.'),
     denied:t('Spotify access declined. Try again and approve access.','Accès refusé. Réessaie et autorise l’accès.'),
@@ -110,6 +113,7 @@ function draw(){
  $('#lang').textContent=fr?'EN':'FR'
  document.documentElement.lang=fr?'fr':'en'
  main.innerHTML=screen==='home'?home():screen==='review'?review():board()
+ if(gated&&screen==='home')main.insertAdjacentHTML('beforeend',btn('signout',t('Sign out of Groovely','Se déconnecter de Groovely'),'signout'))
 }
 function rules(){
  dialog.innerHTML='<h2>'+t('How to play','Règles du jeu')+'</h2><p>'+t(
@@ -138,6 +142,14 @@ async function stop(){
 audio.onended=()=>{playing=false;if(screen==='board')draw()}
 async function refresh(){lists=await spotify.playlists();selection=lists[0]?.id||''}
 async function act(k){
+ if(k==='signout'&&gated){
+   const res=await fetch('/logout',{method:'POST',headers:{'X-Groovely':'1'}}).catch(()=>null)
+   if(res?.status!==204)throw Error('signout')
+   spotify.disconnect()
+   delete sessionStorage.oauth
+   location.replace('/')
+   return
+ }
  if(k==='demo'||k==='spotify')live=k==='spotify'
  if(k.startsWith('level')){skill=Number(k.at(-1));localStorage.skill=skill}
  if(k==='connect')return spotify.authorize(client.trim())

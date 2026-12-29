@@ -68,3 +68,4 @@ dialog::backdrop{background:#19162688}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 .art{animation:none;transition:transform .12s ease-out}.bar span{transition:background .2s}.points:first-child{margin-right:12px}
+.signout{display:block;margin:16px auto 0;font-size:14px;background:none;color:#554f60;text-decoration:underline;text-underline-offset:3px}

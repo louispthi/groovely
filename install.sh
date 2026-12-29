@@ -78,7 +78,7 @@ printf 'Private access verified. Save this login now.\nUsername: groovely\nPassw
 # Copy only the static assets, with index.html last.
 mkdir "$root/Samples"
 chmod 755 "$root/Samples"
-for file in "$source_dir"/Samples/*.m4a "$source_dir"/*.js "$source_dir"/{style.css,icon.png,manifest.webmanifest,index.html}; do
+for file in "$source_dir"/Samples/*.m4a "$source_dir"/*.js "$source_dir"/{style.css,entry.css,type.css,icon.png,manifest.webmanifest,index.html}; do
   dest="$root/${file#"$source_dir"/}"
   cp "$file" "$dest"
   chmod 644 "$dest"
