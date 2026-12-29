@@ -1,0 +1,58 @@
+name: Test and deploy Groovely
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Groovely tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - name: Test game and deployment
+        run: |
+          npm test
+          python3 tests/install.py
+          python3 tests/deploy.py
+      - name: Check mobile layout, audio and simulated Spotify login
+        run: |
+          python3 -m venv "$RUNNER_TEMP/web"
+          source "$RUNNER_TEMP/web/bin/activate"
+          pip install playwright==1.62.0
+          python3 -m http.server 3000 --bind 127.0.0.1 --directory public &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:3000/ >/dev/null
+          CHROMIUM="$(command -v google-chrome)" python3 tests/smoke.py
+
+  deploy:
+    name: Update PlanetHoster
+    needs: checks
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'louispthi/groovely' && github.event.repository.private
+    concurrency:
+      group: groovely-production
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Publish protected site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PH_USER: ${{ secrets.PH_USER }}
+          PH_DEPLOY_KEY: ${{ secrets.PH_DEPLOY_KEY }}
+        run: bash scripts/deploy.sh

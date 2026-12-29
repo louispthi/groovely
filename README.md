@@ -21,9 +21,23 @@ A private, bilingual, mobile-first game. Play against Nova on one phone. No depe
 
 The reported personal permission was not independently verified. Spotify’s published developer policy lists games and quizzes under prohibited applications. Confirm the scope covers this app, including solo play, remote controls and hidden titles, before relying on that exception. No commercial or public use is intended. https://developer.spotify.com/policy
 
-### Source and updates
+### Automatic updates from GitHub
 
-Keep the source in a private repository. Hosting is independent of GitHub. Changes pushed to GitHub do not automatically deploy. For updates, back up the website and replace only the files inside public in the existing protected document root. Preserve .htaccess and the password file. The plain site ZIP contains no authentication and is only suitable for an already protected folder.
+Publish this project to the private `louispthi/groovely` repository. The **Test and deploy Groovely** workflow tests pull requests and deploys successful pushes to `main` once the two repository secrets below are available. The first push can run before PlanetHoster is configured. In that case, GitHub shows that it skipped the upload.
+
+1. Finish the password-protected first installation. If you installed using an earlier ZIP, upload and extract the latest setup ZIP in your home directory to get the new deployment files. Preserve the installed site and use the command in the next step.
+2. In the N0C terminal, run:
+
+       bash "$HOME/groovely-setup/enable.sh"
+
+   This adds a dedicated SSH key for Groovely and displays the account's SSH username. The key can only invoke Groovely's update command. It cannot open a shell or update Blackboard. SSH access must be active in N0C, as for Blackboard.
+3. In GitHub, open **Settings → Secrets and variables → Actions → New repository secret**. Create `PH_USER` with the SSH username printed in step 2. Create `PH_DEPLOY_KEY` with the entire contents of `groovely-actions.key` from your N0C home directory, including the BEGIN and END lines. Use N0C File Manager to open the file. The .pub file contains the public key. Keep the private key out of chat, commits and the website.
+4. In GitHub Actions, select **Test and deploy Groovely → Run workflow → main** to verify the first deployment. After it succeeds, remove the temporary private key file from the N0C home directory and any local copy you downloaded. The authorized key entry and the receiver in `.groovely-deploy` must stay.
+5. Open the deployed site in Safari and verify that it prompts for your game password. Try Time Warp, then test with your Spotify app's production redirect URI.
+
+The workflow pins the SSH identity for `node5-ca.n0c.com:5022` using the host key already used by Blackboard. If N0C shows a different SSH server for this Web Project, verify its hostname, port and host key in the authenticated panel before changing the workflow. Each deployment packages tracked game assets, checks that the commit is still the tip of `main`, verifies HTTPS protection before and after updating, and preserves the password configuration. If a deployment fails during publication, the receiver attempts to restore the preceding files. Updates leave obsolete and manually added files in place. A push of a new commit that reverts a change can restore the earlier game code.
+
+Only give repository write access to people you trust to deploy the site. To disable updates, delete the `PH_DEPLOY_KEY` secret and remove the specific `groovely-actions` entry from the hosting account's authorized keys.
 
 N0C references: [domain management](https://kb.n0c.com/en/knowledge-base/domain-management/), [file manager](https://kb.n0c.com/en/knowledge-base/n0c-filemanager/), [terminal](https://kb.n0c.com/en/knowledge-base/how-to-use-the-mg-panel-terminal/), [SSL](https://kb.n0c.com/en/knowledge-base/managing-ssl-tls/).
 
@@ -40,8 +54,8 @@ Start with Node 20+ and Python 3. No dependencies are needed for the game logic 
 
 In a second terminal, run python3 tests/smoke.py using Python Playwright and Chromium (set CHROMIUM to your browser path). This exercises the browser against local audio and mocked Spotify endpoints. It does not call live Spotify.
 
-Run `python3 tests/install.py` to exercise the installer using simulated HTTP responses on Linux. To create the first installation ZIP from a commit, run:
+Run `python3 tests/install.py` for the installer checks and `python3 tests/deploy.py` for deployment checks. They use disposable directories and simulated hosting responses. To create the first installation ZIP from a commit, run:
 
-    git archive --prefix=groovely-setup/ --format=zip --output=Groovely-Setup.zip HEAD install.sh public
+    git archive --prefix=groovely-setup/ --format=zip --output=Groovely-Setup.zip HEAD install.sh enable.sh scripts/release.py public
 
 To export just the site after a commit, run git archive --format=zip --output=site.zip HEAD:public. Keep this repository private. Never add secrets or account credentials.
