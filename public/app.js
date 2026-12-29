@@ -14,7 +14,7 @@ const tab=(action,label,on)=>`<button data-action="${action}" aria-pressed="${on
 const primary=(k,s)=>btn(k,s+'<span>→</span>','primary')
 const label=a=>esc(a.name)+' · '+esc(a.artist)
 let screen='home', game, tracks=[], lists=[], selection='', playing=false, busy=false, heard=false
-let client=localStorage.clientId||'', live=false
+let client=spotify.savedId(), editingId=!client, live=false
 let skill=Number(localStorage.skill??1)
 function message(e){
   const errors={
@@ -24,7 +24,7 @@ function message(e){
     denied:t('Spotify access declined. Try again and approve access.','Accès refusé. Réessaie et autorise l’accès.'),
     invalidClient:t('Spotify rejected the app. Check your Client ID.','Application refusée. Vérifie ton Client ID.'),
     expired:t('Code expired or already used. Connect again.','Code expiré ou déjà utilisé. Reconnecte-toi.'),
-    exchange:t('Spotify could not complete login. Check the redirect URI below.','Connexion incomplète. Vérifie l’URI de redirection ci-dessous.'),
+    exchange:t('Spotify could not complete login. Check the redirect URI in Spotify settings.','Connexion incomplète. Vérifie l’URI de redirection dans les réglages Spotify.'),
     auth:t('Please reconnect to Spotify.','Reconnecte-toi à Spotify.'),
     short:t('Choose a playlist with 11 or more distinct playable songs.','Choisis une playlist avec au moins 11 titres différents disponibles.'),
     pause:t('Pause Spotify manually, then retry your action.','Mets Spotify en pause manuellement, puis réessaie.'),
@@ -46,12 +46,23 @@ function home(){
  <div class="row mix">${tab('demo','<em>♫</em>Time Warp',!live)}${tab('spotify','<em>≋</em>Spotify Premium',live)}</div>
  ${live?connection():`<p>${t('Guess the era of 12 original clips. Artists and years are fictional.','Devine l’époque de 12 extraits originaux. Artistes et dates fictifs.')}</p>${primary('start',t('Play solo','Jouer en solo'))}`}`
 }
+function clientSettings(){
+ const saved=spotify.savedId()
+ if(!editingId&&saved)return primary('connect',t('Connect Spotify','Connecter Spotify'))+
+   btn('editId',t('Spotify settings','Réglages Spotify'),'id-link')
+ const local=saved&&saved!==spotify.siteId
+ return `<div class="client-settings">
+ <label>Client ID<input id="client" value="${esc(client)}" placeholder="${t('Paste public Client ID','Colle le Client ID public')}" autocapitalize="none" autocomplete="off" spellcheck="false" autocorrect="off" aria-describedby="id-help"></label>
+ <small id="id-help">${t('Saved in this browser when you connect. Never enter your Client Secret.','Enregistré dans ce navigateur à la connexion. Ne saisis jamais ton Client Secret.')}</small>
+ ${primary('connect',t('Connect Spotify','Connecter Spotify'))}
+ ${saved?`<div class="row">${btn('cancelId',t('Cancel','Annuler'),'id-link')}${local?btn('forgetId',spotify.siteId?t('Use site default','Utiliser le réglage du site'):t('Forget Client ID','Oublier le Client ID'),'id-link'):''}</div>`:''}
+ <details><summary>${t('Spotify redirect URI','URI de redirection Spotify')}</summary>
+ <input readonly aria-label="Redirect URI" id="uri" value="${esc(spotify.redirect)}"></details>
+ </div>`
+}
 function connection(){
  if(!spotify.connected())return `<p>${t('Use your playlists and control Spotify on your active device. Playback may replace your queue.','Utilise tes playlists et contrôle Spotify sur ton appareil actif. La file peut être remplacée.')}</p>
- <label>Client ID<input id="client" value="${esc(client)}" placeholder="${t('Public ID only','Identifiant public uniquement')}" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
- ${primary('connect',t('Connect Spotify','Connexion Spotify'))}
- <p>${t('Exact redirect URI for Spotify Settings','URI de redirection exacte pour Spotify')}</p>
- <input readonly aria-label="Redirect URI" id="uri" value="${esc(spotify.redirect)}">`
+ ${clientSettings()}`
  return `<p>${t('Choose a playlist you own. At least 11 songs.','Choisis ta propre playlist d’au moins 11 titres.')}</p>
  <select id="list" aria-label="Playlist">${lists.map(a=>`<option value="${esc(a.id)}" ${selection===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select>
  ${lists.length?primary('load',t('Review dates','Vérifier les dates')):primary('refresh',t('Refresh','Actualiser'))}
@@ -152,9 +163,20 @@ async function act(k){
  }
  if(k==='demo'||k==='spotify')live=k==='spotify'
  if(k.startsWith('level')){skill=Number(k.at(-1));localStorage.skill=skill}
+ if(k==='editId'){
+   editingId=true
+   draw()
+   $('#client').select()
+   return
+ }
+ if(k==='forgetId'||k==='cancelId'){
+   if(k==='forgetId')spotify.forgetId()
+   client=spotify.savedId()
+   editingId=!client
+ }
  if(k==='connect')return spotify.authorize(client.trim())
  if(k==='refresh')await refresh()
- if(k==='logout'){spotify.disconnect();lists=[];tracks=[];client='';delete localStorage.clientId}
+ if(k==='logout'){spotify.disconnect();lists=[];tracks=[];selection='';client=spotify.savedId();editingId=!client}
  if(k==='load'){
    tracks=await spotify.tracks(selection)
    screen='review'
@@ -180,6 +202,7 @@ async function run(fn){
  $('#msg').textContent=''
  main.inert=true
  try{await fn()}catch(e){
+   if(['invalidClient','exchange'].includes(e.message))editingId=true
    if(screen==='home')draw()
    message(e);scrollTo(0,0)
  }finally{busy=false;main.inert=false}

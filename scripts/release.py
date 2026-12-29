@@ -41,6 +41,13 @@ def pack(commit):
         path = Path("public", name)
         require(path.is_file() and not path.is_symlink() and not path.parent.is_symlink(), "Not a regular file")
         data[name] = path.read_bytes()
+    # Optional public app identifier, only included in the authenticated game page.
+    client_id = os.environ.get("SPOTIFY_CLIENT_ID", "").strip()
+    if client_id:
+        require(re.fullmatch(r"[a-zA-Z0-9]{32}", client_id), "Invalid Spotify Client ID")
+        marker = b'<meta name="spotify-client-id" content="">'
+        require(data["index.html"].count(marker) == 1, "Missing Spotify configuration")
+        data["index.html"] = data["index.html"].replace(marker, marker.replace(b'""', b'"'+client_id.encode()+b'"'))
     # Bust the web page's stylesheet and ES module caches together.
     for name, refs in {"index.html": ("style.css", "app.js"),
                        "app.js": ("./spotify.js", "./game.js", "./demo.js")}.items():

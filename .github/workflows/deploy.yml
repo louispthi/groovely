@@ -55,6 +55,7 @@ jobs:
       - name: Publish protected site
         env:
           GH_TOKEN: ${{ github.token }}
+          SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID }}
           PH_USER: ${{ secrets.PH_USER }}
           PH_DEPLOY_KEY: ${{ secrets.PH_DEPLOY_KEY }}
         run: bash scripts/deploy.sh

@@ -69,3 +69,8 @@ dialog::backdrop{background:#19162688}
 
 .art{animation:none;transition:transform .12s ease-out}.bar span{transition:background .2s}.points:first-child{margin-right:12px}
 .signout{display:block;margin:16px auto 0;font-size:14px;background:none;color:#554f60;text-decoration:underline;text-underline-offset:3px}
+.client-settings{margin-top:16px}
+.client-settings small{display:block;color:#554f60}
+.id-link{display:block;background:none;font-size:15px;text-decoration:underline;text-underline-offset:3px;margin:5px auto 0;padding:8px}
+.client-settings .row{justify-content:space-between}
+.client-settings .row button{margin-inline:0}

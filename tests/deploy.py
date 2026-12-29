@@ -131,6 +131,11 @@ else cat "$HOME/.groovely-deploy/game/$name"; fi''')
         for path, data in before.items():
             self.assertEqual(path.read_bytes(),data)
 
+    def test_invalid_spotify_configuration(self):
+        with patch.dict(os.environ, SPOTIFY_CLIENT_ID='invalid value'):
+            with self.assertRaisesRegex(ValueError, 'Invalid Spotify Client ID'):
+                release.pack(self.sha)
+
     def test_unconfigured(self):
         del self.env['PH_DEPLOY_KEY']
         self.assertEqual(self.publish().returncode,0)

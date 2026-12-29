@@ -6,11 +6,21 @@ let client, access, refresh, expires, device
 export function disconnect(){client=access=refresh=expires=device=undefined}
 export function connected(){return !!access}
 
+// This identifies the Spotify app, independently of any signed-in account.
+const validId=id=>typeof id==='string'&&/^[a-z0-9]{32}$/i.test(id)
+const configured=document.querySelector('meta[name="spotify-client-id"]')?.content
+export const siteId=validId(configured)?configured:''
+export function savedId(){return validId(localStorage.clientId)?localStorage.clientId:siteId}
+export function forgetId(){localStorage.removeItem('clientId')}
+
 export async function authorize(id) {
-  if(!/^[a-z0-9]{32}$/i.test(id)) throw Error('client')
+  if(!validId(id)) throw Error('client')
   const state=nonce(), verifier=nonce()
   const challenge=encode(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))))
   sessionStorage.oauth=JSON.stringify({id,state,verifier})
+  // Remember the public ID even if the user leaves the consent screen early.
+  if(id===siteId)forgetId()
+  else localStorage.clientId=id
   location.assign('https://accounts.spotify.com/authorize?'+new URLSearchParams({
     client_id:id,response_type:'code',redirect_uri:redirect,state,code_challenge:challenge,
     code_challenge_method:'S256',scope:'playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state'
@@ -39,7 +49,6 @@ export async function callback(){
   if(!q.has('code'))throw Error(q.get('error')==='access_denied'?'denied':'auth')
   client=auth.id
   await exchange({grant_type:'authorization_code',code:q.get('code'),redirect_uri:redirect,code_verifier:auth.verifier})
-  localStorage.clientId=client
   return true
 }
 async function api(path,body,retry=true) {

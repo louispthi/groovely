@@ -51,6 +51,11 @@ def browser(origin, code):
         page.locator('#enter').click()
         page.locator('[data-action=start]').wait_for()
         assert page.locator('html').get_attribute('lang')=='fr'
+        page.locator('[data-action=spotify]').click()
+        assert not page.locator('#client').count()
+        page.get_by_text('Réglages Spotify').click()
+        assert page.locator('#client').input_value()=='c'*32
+        assert page.evaluate('localStorage.getItem("clientId")') is None
         cookie = c.cookies()[0]
         assert cookie['httpOnly'] and cookie['secure'] and cookie['sameSite']=='Lax'
         assert abs(cookie['expires'] - time.time() - 90*86400)<120
@@ -90,6 +95,7 @@ try:
         state = home/'.groovely-deploy'
         (state/'sessions').mkdir(parents=True)
         sha = subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+        os.environ['SPOTIFY_CLIENT_ID']='c'*32
         zipfile.ZipFile(io.BytesIO(release.pack(sha))).extractall(state/'game')
         (state/'entry.html').write_bytes(Path('server/entry.html').read_bytes())
         (web/'gate.php').write_text(Path('server/gate.php').read_text().replace(release.SITE, origin))

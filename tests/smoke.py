@@ -41,16 +41,49 @@ with sync_playwright() as p:
  t.goto('http://127.0.0.1:3000/?code=test&state=lost')
  t.get_by_text('Login session lost.',exact=False).wait_for()
  from urllib.parse import urlparse,parse_qs
+ attempts=[]
  def authorize(route):
   query=parse_qs(urlparse(route.request.url).query)
   assert query['redirect_uri']==['http://127.0.0.1:3000/']
   assert query['code_challenge_method']==['S256']
-  route.fulfill(status=302,headers={'Location':query['redirect_uri'][0]+'?code=test&state='+query['state'][0]})
+  attempts.append(query['client_id'][0])
+  result='error=access_denied' if len(attempts)==1 else 'code=test'
+  route.fulfill(status=302,headers={'Location':query['redirect_uri'][0]+'?'+result+'&state='+query['state'][0]})
  t.route('https://accounts.spotify.com/authorize**',authorize)
- t.locator('#client').fill('a'*32)
+ t.locator('#client').fill('short')
+ tap('connect')
+ t.get_by_text('Enter your public Spotify Client ID.').wait_for()
+ assert t.evaluate('localStorage.getItem("clientId")') is None
+ t.locator('#client').fill('  '+'a'*32+'  ')
+ tap('connect')
+ t.get_by_text('Spotify access declined.',exact=False).wait_for()
+ assert t.evaluate('localStorage.clientId')=='a'*32
+ assert not t.locator('#client').count()
+ t.reload()
+ tap('spotify')
+ assert not t.locator('#client').count()
+ snap('remembered')
+ tap('connect')
+ t.locator('[data-action=logout]').wait_for()
+ tap('logout')
+ assert t.evaluate('localStorage.clientId')=='a'*32
+ assert not t.locator('#client').count()
+ tap('editId')
+ assert t.locator('#client').input_value()=='a'*32
+ t.locator('#client').fill('b'*32)
+ tap('cancelId')
+ tap('editId')
+ assert t.locator('#client').input_value()=='a'*32
+ tap('forgetId')
+ assert t.locator('#client').input_value()==''
+ assert t.evaluate('localStorage.getItem("clientId")') is None
+ t.locator('#client').fill('b'*32)
  tap('connect')
  tap('load');tap('start');tap('play');tap('lock')
  assert '/play?' in requests[-2] and '/pause?' in requests[-1]
+ assert attempts==['a'*32,'a'*32,'b'*32]
+ assert t.evaluate('localStorage.clientId')=='b'*32
+ assert 'fake' not in t.evaluate('JSON.stringify([localStorage,sessionStorage])')
  assert not errors,errors
- print('PASS local playback UI, drag, reveal, resize, French, exit, mocked Spotify login and remote')
+ print('PASS local playback UI, drag, reveal, resize, French, exit, saved Client ID, mocked Spotify login and remote')
  b.close()
