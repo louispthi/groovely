@@ -61,10 +61,18 @@ check_private(){
   [[ $code == 401 ]] || die "Expected password protection, got HTTP $code. Check the root, SSL and .htaccess."
 }
 fetch_private(){
-  printf 'user = "groovely:%s"\n' "$password" | curl -q -fsS --max-time 15 --config - "$url/$1"
+  printf 'user = "groovely:%s"\n' "$password" | curl -q -sS --max-time 15 --config - --write-out '\n%{http_code}' "$url/$1"
 }
 check_private "$marker"
-[[ $(fetch_private "$marker") == "$marker" ]] || die 'The protected URL did not return the expected test file.'
+response=$(fetch_private "$marker") || die 'Could not reach the protected URL over HTTPS.'
+if [[ ${response##*$'\n'} == 500 ]]; then
+  # Apache can run as a separate user. Only expose the bcrypt hash to the
+  # local web server when needed. The file remains outside the document root.
+  chmod 644 "$credentials"
+  response=$(fetch_private "$marker") || die 'Could not reach the protected URL over HTTPS.'
+fi
+[[ $response == "$marker"$'\n200' ]] ||
+  die "Authenticated test returned HTTP ${response##*$'\n'} or unexpected content. Check the N0C Apache access log."
 ready=1
 printf 'Private access verified. Save this login now.\nUsername: groovely\nPassword: %s\n' "$password"
 # Copy only the static assets, with index.html last.
@@ -76,5 +84,7 @@ for file in "$source_dir"/Samples/*.m4a "$source_dir"/*.js "$source_dir"/{style.
   chmod 644 "$dest"
 done
 for path in '' app.js Samples/0.m4a; do check_private "$path"; done
-[[ $(fetch_private '') == "$(cat "$source_dir/index.html")" ]] || die 'Check the deployed index page.'
+response=$(fetch_private '') || die 'Could not reach the protected homepage over HTTPS.'
+expected=$(cat "$source_dir/index.html" && printf '\n200')
+[[ $response == "$expected" ]] || die 'Check the deployed index page.'
 printf 'Groovely installed at %s/\n' "$url"
