@@ -17,6 +17,11 @@ let skill=Number(localStorage.skill??1)
 function message(e){
   const errors={
     client:t('Enter your public Spotify Client ID.','Saisis ton Client ID Spotify public.'),
+    session:t('Login session lost. Start and finish sign-in in the same Safari tab.','Session perdue. Utilise le même onglet Safari du début à la fin.'),
+    denied:t('Spotify access declined. Try again and approve access.','Accès refusé. Réessaie et autorise l’accès.'),
+    invalidClient:t('Spotify rejected the app. Check your Client ID.','Application refusée. Vérifie ton Client ID.'),
+    expired:t('Code expired or already used. Connect again.','Code expiré ou déjà utilisé. Reconnecte-toi.'),
+    exchange:t('Spotify could not complete login. Check the redirect URI below.','Connexion incomplète. Vérifie l’URI de redirection ci-dessous.'),
     auth:t('Please reconnect to Spotify.','Reconnecte-toi à Spotify.'),
     short:t('Choose a playlist with 11 or more distinct playable songs.','Choisis une playlist avec au moins 11 titres différents disponibles.'),
     pause:t('Pause Spotify manually, then retry your action.','Mets Spotify en pause manuellement, puis réessaie.'),
@@ -41,7 +46,9 @@ function home(){
 function connection(){
  if(!spotify.connected())return `<p>${t('Use your playlists and control Spotify on your active device. Playback may replace your queue.','Utilise tes playlists et contrôle Spotify sur ton appareil actif. La file peut être remplacée.')}</p>
  <label>Client ID<input id="client" value="${esc(client)}" placeholder="${t('Public ID only','Identifiant public uniquement')}" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
- ${primary('connect',t('Connect Spotify','Connexion Spotify'))}`
+ ${primary('connect',t('Connect Spotify','Connexion Spotify'))}
+ <p>${t('Exact redirect URI for Spotify Settings','URI de redirection exacte pour Spotify')}</p>
+ <input readonly aria-label="Redirect URI" id="uri" value="${esc(spotify.redirect)}">`
  return `<p>${t('Choose a playlist you own. At least 11 songs.','Choisis ta propre playlist d’au moins 11 titres.')}</p>
  <select id="list" aria-label="Playlist">${lists.map(a=>`<option value="${esc(a.id)}" ${selection===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select>
  ${lists.length?primary('load',t('Review dates','Vérifier les dates')):primary('refresh',t('Refresh','Actualiser'))}
@@ -171,6 +178,7 @@ main.onclick=e=>{
 }
 $('#lang').onclick=()=>{if(!busy){fr=!fr;localStorage.lang=fr?'fr':'en';draw()}}
 $('#help').onclick=rules
+main.addEventListener('click',e=>{if(e.target.id==='uri')e.target.select()})
 main.oninput=e=>{
  const el=e.target
  if(el.id==='client')client=el.value
@@ -197,6 +205,7 @@ main.onpointerup=e=>{
 }
 main.onpointercancel=()=>{if(drag)drag.el.style.transform='';drag=null}
 run(async()=>{
+ if(/[?&](code|error)=/.test(location.search))live=true
  if(await spotify.callback()){live=true;await refresh()}
  draw()
 })

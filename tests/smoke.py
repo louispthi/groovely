@@ -38,8 +38,17 @@ with sync_playwright() as p:
   else:route.fulfill(status=204)
  t.route('https://api.spotify.com/**',api)
  t.route('https://accounts.spotify.com/api/token',api)
- t.evaluate("sessionStorage.oauth=JSON.stringify({id:'fake',verifier:'test',state:'test'})")
- t.goto('http://127.0.0.1:3000/?code=test&state=test')
+ t.goto('http://127.0.0.1:3000/?code=test&state=lost')
+ t.get_by_text('Login session lost.',exact=False).wait_for()
+ from urllib.parse import urlparse,parse_qs
+ def authorize(route):
+  query=parse_qs(urlparse(route.request.url).query)
+  assert query['redirect_uri']==['http://127.0.0.1:3000/']
+  assert query['code_challenge_method']==['S256']
+  route.fulfill(status=302,headers={'Location':query['redirect_uri'][0]+'?code=test&state='+query['state'][0]})
+ t.route('https://accounts.spotify.com/authorize**',authorize)
+ t.locator('#client').fill('a'*32)
+ tap('connect')
  tap('load');tap('start');tap('play');tap('lock')
  assert '/play?' in requests[-2] and '/pause?' in requests[-1]
  assert not errors,errors

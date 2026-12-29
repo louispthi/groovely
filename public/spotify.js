@@ -1,5 +1,5 @@
 // Public PKCE client. No shared secret. Tokens live only for this page session.
-const redirect = location.origin + location.pathname
+export const redirect = new URL('./',location.href).href
 const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','')
 const nonce = () => encode(crypto.getRandomValues(new Uint8Array(48)))
 let client, access, refresh, expires, device
@@ -19,7 +19,11 @@ export async function authorize(id) {
 async function exchange(params){
   const res=await fetch('https://accounts.spotify.com/api/token',{method:'POST',
     body:new URLSearchParams({client_id:client,...params})})
-  if(!res.ok){disconnect();throw Error('auth')}
+  if(!res.ok){
+    const reason=(await res.json().catch(()=>({}))).error
+    disconnect()
+    throw Error(reason==='invalid_client'?'invalidClient':reason==='invalid_grant'?'expired':'exchange')
+  }
   const data=await res.json()
   access=data.access_token
   refresh=data.refresh_token||refresh
@@ -31,7 +35,8 @@ export async function callback(){
   history.replaceState(null,'',redirect)
   const auth=JSON.parse(sessionStorage.oauth||'null')
   delete sessionStorage.oauth
-  if(!auth||auth.state!==q.get('state')||!q.has('code'))throw Error('auth')
+  if(!auth||auth.state!==q.get('state'))throw Error('session')
+  if(!q.has('code'))throw Error(q.get('error')==='access_denied'?'denied':'auth')
   client=auth.id
   await exchange({grant_type:'authorization_code',code:q.get('code'),redirect_uri:redirect,code_verifier:auth.verifier})
   localStorage.clientId=client
