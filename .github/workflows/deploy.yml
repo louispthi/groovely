@@ -40,7 +40,7 @@ jobs:
   deploy:
     name: Update PlanetHoster
     needs: checks
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'louispthi/groovely' && github.event.repository.private
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'louispthi/groovely'
     concurrency:
       group: groovely-production
       cancel-in-progress: false

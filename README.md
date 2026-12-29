@@ -23,7 +23,7 @@ The reported personal permission was not independently verified. Spotify’s pub
 
 ### Automatic updates from GitHub
 
-Publish this project to the private `louispthi/groovely` repository. The **Test and deploy Groovely** workflow tests pull requests and deploys successful pushes to `main` once the two repository secrets below are available. The first push can run before PlanetHoster is configured. In that case, GitHub shows that it skipped the upload.
+Publish this project to the `louispthi/groovely` repository. The source is public and the PlanetHoster site requires a password. The **Test and deploy Groovely** workflow tests pull requests and deploys successful pushes to `main` once the two repository secrets below are available. The first push can run before PlanetHoster is configured. In that case, GitHub shows that it skipped the upload.
 
 1. Finish the password-protected first installation. If you installed using an earlier ZIP, upload and extract the latest setup ZIP in your home directory to get the new deployment files. Preserve the installed site and use the command in the next step.
 2. In the N0C terminal, run:
@@ -58,4 +58,4 @@ Run `python3 tests/install.py` for the installer checks and `python3 tests/deplo
 
     git archive --prefix=groovely-setup/ --format=zip --output=Groovely-Setup.zip HEAD install.sh enable.sh scripts/release.py public
 
-To export just the site after a commit, run git archive --format=zip --output=site.zip HEAD:public. Keep this repository private. Never add secrets or account credentials.
+To export just the site after a commit, run git archive --format=zip --output=site.zip HEAD:public. Keep secrets and account credentials out of the repository.
