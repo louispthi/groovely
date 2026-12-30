@@ -47,7 +47,10 @@ with sync_playwright() as p:
   if '/token' in url:route.fulfill(json=dict(access_token='fake',expires_in=3600))
   elif '/me/playlists' in url:route.fulfill(json=dict(items=[dict(name='My playlist',id='abc')]))
   elif '/items' in url:route.fulfill(json=dict(items=rows))
-  elif url.endswith('/me/player'):route.fulfill(json=dict(device=dict(id='test')))
+  elif url.endswith('/me/player'):
+   # Spotify can stop reporting the paused player between turns.
+   if played:route.fulfill(status=204)
+   else:route.fulfill(json=dict(device=dict(id='test')))
   else:route.fulfill(status=204)
  t.route('https://api.spotify.com/**',api)
  t.route('https://accounts.spotify.com/api/token',api)
@@ -110,9 +113,22 @@ with sync_playwright() as p:
  assert 'Wikidata' in t.locator('.answer').inner_text()
  snap('dated')
  assert '/play?' in requests[-2] and '/pause?' in requests[-1]
+ # The same device should work across guesses and a manual pause/replay.
+ for turn in range(2):
+  tap('next')
+  tap('play')
+  if turn==0:
+   tap('pause')
+   tap('play')
+  tap('lock')
+  t.locator('.answer').wait_for()
+ assert len(played)==4 and played[1]==played[2]
+ assert sum(url.endswith('/me/player') for url in requests)==1
+ assert sum(url.endswith('/play?device_id=test') for url in requests)==4
+ assert sum(url.endswith('/pause?device_id=test') for url in requests)==4
  assert attempts==['a'*32,'a'*32,'b'*32]
  assert t.evaluate('localStorage.clientId')=='b'*32
  assert 'fake' not in t.evaluate('JSON.stringify([localStorage,sessionStorage])')
  assert not errors,errors
- print('PASS local playback UI, drag, reveal, resize, French, exit, saved Client ID, mocked Spotify login and remote')
+ print('PASS local playback UI, drag, reveal, resize, French, exit, saved Client ID, mocked Spotify login and multi-turn remote')
  b.close()

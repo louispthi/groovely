@@ -28,7 +28,9 @@ function message(e){
     auth:t('Please reconnect to Spotify.','Reconnecte-toi à Spotify.'),
     short:t('Too few dated songs. Choose a playlist with at least 11 distinct, playable tracks with dates.','Pas assez de titres datés. Choisis une playlist avec au moins 11 titres différents, disponibles et datés.'),
     pause:t('Pause Spotify manually, then retry your action.','Mets Spotify en pause manuellement, puis réessaie.'),
-    device:t('Start Spotify on this phone, pause it, then retry here.','Lance Spotify sur ce téléphone, mets en pause puis réessaie ici.'),
+    device:t('Spotify couldn’t find an active player. Play a song on this phone, then come back and tap Play track.','Aucun lecteur Spotify actif. Lance un titre sur ce téléphone, puis reviens et touche Écouter.'),
+    restricted:t('Spotify can’t control this device. Choose this phone in Spotify, then try again.','Spotify ne peut pas contrôler cet appareil. Sélectionne ce téléphone dans Spotify et réessaie.'),
+    playDenied:t('Spotify refused playback. Check Premium and the selected device in Spotify.','Spotify a refusé la lecture. Vérifie ton abonnement Premium et l’appareil sélectionné dans Spotify.'),
     '403':t('Check Premium, app access and playlist ownership.','Vérifie Premium, l’accès et le propriétaire de la playlist.'),
     '404':t('Check your active Spotify device or choose a playlist you own.','Vérifie ton lecteur Spotify ou choisis ta propre playlist.'),
     '429':t('Spotify is busy. Wait a moment before retrying.','Spotify est occupé. Attends avant de réessayer.'),
@@ -194,10 +196,10 @@ async function act(k){
    k='start'
  }
  if(k==='start'){game=new Match(live?tracks:demo,skill);screen='board';heard=false}
- if(k==='home'){screen='home';game=null}
+ if(k==='home'){spotify.resetPlayer();screen='home';game=null}
  if(k==='exit'){
    if(!confirm(t('End this game?','Quitter la partie ?')))return
-   try{await stop()}finally{screen='home';game=null;playing=false;draw()}
+   try{await stop()}finally{spotify.resetPlayer();screen='home';game=null;playing=false;draw()}
  }
  if(k==='play')await play()
  if(['pause','skip','lock'].includes(k))await stop()

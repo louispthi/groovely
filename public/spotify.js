@@ -103,13 +103,32 @@ export async function tracks(id){
   if(deck.length<11)throw Error('short')
   return deck
 }
+// Keep a successful target across pauses. Spotify can return 204 for a paused
+// player. An empty suffix asks Spotify for the active device, never a random one.
+export function resetPlayer(){device=undefined}
 export async function play(track){
-  const state=await api('me/player')
-  if(!state?.device?.id||state.device.is_restricted)throw Error('device')
-  device=state.device.id
-  await api('me/player/play?device_id='+encodeURIComponent(device),{uris:[track.uri]})
+  let target=device
+  if(target===undefined){
+    const active=(await api('me/player'))?.device
+    if(active?.is_restricted)throw Error('restricted')
+    target=active?.id?'?device_id='+encodeURIComponent(active.id):''
+  }
+  // Only a missing device merits a retry. Never repeat an uncertain command.
+  for(const suffix of target?[target,'']:['']){
+    try{
+      await api('me/player/play'+suffix,{uris:[track.uri]})
+      device=suffix
+      return
+    }catch(e){
+      resetPlayer()
+      if(e.message==='403')throw Error('playDenied')
+      if(e.message!=='404')throw e
+    }
+  }
+  throw Error('device')
 }
 export async function pause(){
-  if(device)await api('me/player/pause?device_id='+encodeURIComponent(device),null)
-  device=null
+  if(device===undefined)return
+  try{await api('me/player/pause'+device,null)}
+  catch(e){resetPlayer();throw e}
 }
