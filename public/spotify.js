@@ -4,7 +4,8 @@ export const redirect = new URL('./',location.href).href
 const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','')
 const nonce = () => encode(crypto.getRandomValues(new Uint8Array(48)))
 let client, access, refresh, expires, device
-export function disconnect(){client=access=refresh=expires=device=undefined}
+let session=0
+export function disconnect(){session++;client=access=refresh=expires=device=undefined}
 export function connected(){return !!access}
 
 // This identifies the Spotify app, independently of any signed-in account.
@@ -18,7 +19,7 @@ export async function authorize(id) {
   if(!validId(id)) throw Error('client')
   const state=nonce(), verifier=nonce()
   const challenge=encode(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))))
-  sessionStorage.oauth=JSON.stringify({id,state,verifier})
+  sessionStorage.oauth=JSON.stringify({id,state,verifier,started:Date.now(),logout:localStorage.groovelySignout})
   // Remember the public ID even if the user leaves the consent screen early.
   if(id===siteId)forgetId()
   else localStorage.clientId=id
@@ -27,27 +28,51 @@ export async function authorize(id) {
     code_challenge_method:'S256',scope:'playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state'
   }))
 }
+// Bound both the connection and the response body. Never follow a redirect
+// carrying a PKCE verifier, refresh token or authenticated player command.
+async function request(url,options,readBody){
+  const controller=new AbortController()
+  const timer=setTimeout(()=>controller.abort(),15000)
+  try{
+    const res=await fetch(url,{...options,signal:controller.signal,redirect:'error',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'})
+    return await readBody(res)
+  }catch(e){
+    if(controller.signal.aborted)throw Error('timeout')
+    throw e
+  }finally{clearTimeout(timer)}
+}
 async function exchange(params){
-  const res=await fetch('https://accounts.spotify.com/api/token',{method:'POST',
-    body:new URLSearchParams({client_id:client,...params})})
-  if(!res.ok){
-    const reason=(await res.json().catch(()=>({}))).error
-    disconnect()
-    throw Error(reason==='invalid_client'?'invalidClient':reason==='invalid_grant'?'expired':'exchange')
-  }
-  const data=await res.json()
+  const startedIn=session
+  const data=await request('https://accounts.spotify.com/api/token',{method:'POST',
+    body:new URLSearchParams({client_id:client,...params})},async res=>{
+    if(res.status===429)throw Error('429')
+    if(!res.ok){
+      const reason=(await res.json().catch(()=>({}))).error
+      if(res.status<500&&startedIn===session)disconnect()
+      throw Error(reason==='invalid_client'?'invalidClient':reason==='invalid_grant'?'expired':'exchange')
+    }
+    return res.json()
+  })
+  if(startedIn!==session)throw Error('session')
+  if(typeof data?.access_token!=='string'||!data.access_token||
+     !Number.isFinite(data.expires_in)||data.expires_in<=0)throw Error('exchange')
   access=data.access_token
   refresh=data.refresh_token||refresh
-  expires=Date.now()+1000*(data.expires_in-60)
+  expires=Date.now()+1000*(data.expires_in-Math.min(60,data.expires_in/2))
 }
 export async function callback(){
   const q=new URLSearchParams(location.search)
   if(!q.has('code')&&!q.has('error'))return false
   history.replaceState(null,'',redirect)
-  const auth=JSON.parse(sessionStorage.oauth||'null')
+  const pending=sessionStorage.oauth
   delete sessionStorage.oauth
-  if(!auth||auth.state!==q.get('state'))throw Error('session')
-  if(!q.has('code'))throw Error(q.get('error')==='access_denied'?'denied':'auth')
+  let auth
+  try{auth=JSON.parse(pending)}catch{throw Error('session')}
+  if(!validId(auth?.id)||!auth.verifier||!auth.state||q.getAll('state').length!==1||
+     auth.state!==q.get('state')||auth.logout!==localStorage.groovelySignout)throw Error('session')
+  const age=Date.now()-auth.started
+  if(!Number.isFinite(age)||age<0||age>600000)throw Error('expired')
+  if(q.has('error')||q.getAll('code').length!==1||!q.get('code'))throw Error(q.get('error')==='access_denied'?'denied':'auth')
   client=auth.id
   await exchange({grant_type:'authorization_code',code:q.get('code'),redirect_uri:redirect,code_verifier:auth.verifier})
   return true
@@ -55,29 +80,43 @@ export async function callback(){
 async function api(path,body,retry=true) {
   if(!access)throw Error('auth')
   if(Date.now()>=expires&&refresh)await exchange({grant_type:'refresh_token',refresh_token:refresh})
-  const res=await fetch('https://api.spotify.com/v1/'+path,{
+  const result=await request('https://api.spotify.com/v1/'+path,{
     headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},
     ...(body===undefined?{}:{method:'PUT',body:body===null?undefined:JSON.stringify(body)})
+  },async res=>{
+    if(res.status===401)return {unauthorized:true}
+    if(!res.ok)throw Error(String(res.status))
+    return {data:res.status===204||body!==undefined?null:await res.json()}
   })
-  if(res.status===401&&retry&&refresh){
+  if(!result.unauthorized)return result.data
+  if(retry&&refresh){
     expires=0
     return api(path,body,false)
   }
-  if(res.status===401){disconnect();throw Error('auth')}
-  if(!res.ok)throw Error(String(res.status))
-  return res.status===204||body!==undefined?null:res.json()
+  disconnect()
+  throw Error('auth')
 }
 async function pages(path){
   const all=[]
   for(let offset=0;;){
     const r=await api(path+'?limit=50&offset='+offset)
+    if(!Array.isArray(r?.items))throw Error('playlist')
     all.push(...r.items.filter(Boolean))
-    if(!r.next||!r.items.length)return all
-    offset+=r.items.length
+    if(!r.next)return all
+    // Only advance the local offset. Never send a bearer token to a URL
+    // returned in a response or loop on an unchanged page.
+    const next=Number(new URL(r.next,'https://api.spotify.com/').searchParams.get('offset'))
+    if(!r.items.length||!Number.isSafeInteger(next)||next<=offset||next>100000)throw Error('playlist')
+    offset=next
   }
 }
-export const playlists=()=>pages('me/playlists')
+const validResource=id=>typeof id==='string'&&/^[a-zA-Z0-9]+$/.test(id)
+export async function playlists(){
+  const rows=await pages('me/playlists')
+  return rows.filter(p=>validResource(p.id)&&typeof p.name==='string'&&p.name.trim())
+}
 export async function tracks(id){
+  if(!validResource(id))throw Error('playlist')
   const base='playlists/'+encodeURIComponent(id)
   let rows
   try{rows=await pages(base+'/items')}catch(e){
@@ -88,7 +127,9 @@ export async function tracks(id){
   const ids=new Set(), recordings=new Set(), songs=new Set()
   for(const row of rows){
     const a=row.item||row.track
-    if(!a?.id||typeof a.name!=='string'||!a.name||!Array.isArray(a.artists)||!a.artists.length||a.is_local||a.is_playable===false||!/^spotify:track:[a-zA-Z0-9]+$/.test(a.uri))continue
+    if(!validResource(a?.id)||typeof a.name!=='string'||!a.name.trim()||
+       !Array.isArray(a.artists)||!a.artists.length||row.is_local||a.is_local||
+       a.is_playable===false||a.restrictions?.reason||a.uri!=='spotify:track:'+a.id)continue
     if(a.artists.some(x=>typeof x?.name!=='string'||!x.name))continue
     const artists=a.artists.map(x=>x.name)
     const song=titleKey(artists,a.name), recording=isrcKey(a.external_ids?.isrc)

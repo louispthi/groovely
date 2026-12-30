@@ -165,6 +165,12 @@ else cat "$HOME/.groovely-deploy/game/$name"; fi''')
         self.auth.unlink()
         self.assertNotEqual(self.publish().returncode,0)
 
+    def test_packer_rejects_undeclared_javascript(self):
+        paths = subprocess.check_output(['git','ls-files','-z','--','public'])
+        with patch.object(release.subprocess,'check_output',return_value=paths+b'public/notes.js\0'):
+            with self.assertRaisesRegex(ValueError,'declared'):
+                release.pack(self.sha)
+
     def test_invalid_files(self):
         for bad in ('../index.html','.htaccess','file.php','Samples/test.js','a.js.php'):
             with self.assertRaises(ValueError):

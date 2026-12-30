@@ -45,7 +45,12 @@ def browser(origin, code):
         page.get_by_text('Code incorrect.',exact=False).wait_for()
         page.locator('#reveal').click()
         assert page.locator('#code').get_attribute('type')=='text'
-        page.locator('#reveal').click()
+        page.evaluate('''() => {
+            Object.defineProperty(document,'hidden',{configurable:true,value:true})
+            document.dispatchEvent(new Event('visibilitychange'))
+            delete document.hidden
+        }''')
+        assert page.locator('#code').get_attribute('type')=='password'
         page.locator('#code').fill(code)
         page.locator('.remember').click()
         page.locator('#enter').click()
@@ -69,8 +74,16 @@ def browser(origin, code):
         assert 'Time Warp' not in page.locator('main').inner_text()
         for path in ['/demo.js','/Samples/0.m4a']:
             assert c.request.get(origin+path).status == 404
+        other = c.new_page()
+        other.set_default_timeout(5000)
+        other.goto(origin+'/')
+        other.locator('.signout').wait_for()
+        other.evaluate("sessionStorage.oauth='pending'")
         page.locator('.signout').click()
         page.locator('#code').wait_for()
+        other.locator('#code').wait_for()
+        assert other.evaluate('sessionStorage.getItem("oauth")') is None
+        other.close()
         assert not c.cookies()
         c.add_cookies([cookie])
         assert c.request.get(origin+'/session').status==401
@@ -80,6 +93,9 @@ def browser(origin, code):
         assert c.cookies()[0]['expires']==-1
         docker('exec',cid,'sh','-c','echo 1 > "$(ls /var/www/.groovely-deploy/sessions/session-*)"')
         assert c.request.get(origin+'/session').status==401
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        page.locator('#code').wait_for()
+        assert not page.locator('.signout').count()
         for attempt in range(9):
             limited=c.request.post(origin+'/login',headers={'Origin':origin,'X-Groovely':'1'},form={'code':'wrong'})
             assert limited.status==(429 if attempt==8 else 401)

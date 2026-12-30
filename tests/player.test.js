@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 // All Web API calls are intercepted. No Spotify account or real playback.
 globalThis.location=new URL('https://example.test/?code=mock&state=test')
 globalThis.history={replaceState(){}}
+globalThis.localStorage={}
 globalThis.document={querySelector(){}}
 const player=await import('../public/spotify.js')
 const track={uri:'spotify:track:mock'}
@@ -26,7 +27,7 @@ globalThis.fetch=async (url,init)=>{
 }
 async function reconnect(){
   player.disconnect()
-  globalThis.sessionStorage={oauth:JSON.stringify({state:'test',id:'mock',verifier:'mock'})}
+  globalThis.sessionStorage={oauth:JSON.stringify({state:'test',id:'a'.repeat(32),verifier:'mock',started:Date.now()})}
   await player.callback()
 }
 test.beforeEach(async()=>{

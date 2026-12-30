@@ -38,11 +38,13 @@ def pack(commit, *, update=False):
     paths = subprocess.check_output(["git", "ls-files", "-z", "--", "public"])
     names = [p.decode().removeprefix("public/") for p in paths.split(b'\0') if p]
     validate(names)
+    require(set(names) == REQUIRED, "Only declared game assets can be published")
     data = {}
     for name in names:
         path = Path("public", name)
         require(path.is_file() and not path.is_symlink() and not path.parent.is_symlink(), "Not a regular file")
         data[name] = path.read_bytes()
+        require(data[name], "Empty game asset: " + name)
     # Optional public app identifier, only included in the authenticated game page.
     client_id = os.environ.get("SPOTIFY_CLIENT_ID", "").strip()
     if client_id:

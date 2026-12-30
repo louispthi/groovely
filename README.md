@@ -69,7 +69,7 @@ In a copy of this release outside the web root, run the following command in the
 
 The activation script takes the deployment lock, keeps N0C settings, moves the game to `~/.groovely-deploy/game`, tightens the password file to mode 600 and installs the PHP entry point and updated static receiver. It checks HTTPS responses, the login scripts and anonymous denial of private assets. A failed verification restores the previous prompt and receiver. The static deployment cannot update the PHP controller, server rules or session directory. Never upload a full source archive into a web root.
 
-Use the original game password alone as the access code. Remember me creates a 90-day session for this browser. Unchecked sign-ins expire at browser session end or after 12 hours, whichever comes first. The Secure, HttpOnly, SameSite=Lax cookie is limited to this host. The game home screen has a sign-out action that revokes this session. Other devices keep their own sessions. The Spotify connection has its own lifetime.
+Use the original game password alone as the access code. Remember me creates a 90-day session for this browser. Unchecked sign-ins expire at browser session end or after 12 hours, whichever comes first. The Secure, HttpOnly, SameSite=Lax cookie is limited to this host. Signing out of Groovely revokes this session and clears the game’s Spotify connection in other open tabs of the same browser profile. Other devices keep their own sessions. Visible tabs check the session every minute and when you return to the game. Finish Spotify sign-in in the same tab within ten minutes. Signing out of Groovely leaves the Spotify app signed in.
 
 Verify in a private window that the HTTP address redirects to HTTPS and the page shows the ticket, with no browser password dialog. Before login, the homepage should return 200 with `X-Groovely: login`, while app.js and spotify.js return 401 without a Basic challenge. Sign in, check the Spotify connection screen, then sign out. The shared code belongs only in the login field. Never commit it to Git or send it in chat.
 
@@ -77,7 +77,7 @@ Run `python3 tests/login.py` with Docker, Chromium and Python Playwright to exer
 
 ## How Nova plays
 
-Both timelines begin with the same free seed. Nova locks in a simulated prediction before the player moves. Difficulty targets 40%, 65% or 84% correct. A deliberate miss usually goes in the next gap. If every position is valid, both players score. Small decks can recycle missed songs. When Nova already owns your song it plays a different track, identified on the result screen. First to ten correct placements wins. Both reaching ten together is a draw.
+Both timelines begin with the same free seed. Nova locks in a simulated prediction before the player moves. Difficulty targets 40%, 65% or 84% correct. A deliberate miss usually goes in the next gap. If every position is valid, both players score. Small decks can recycle missed songs. When Nova already owns your song, its timeline hides that card until you confirm. Nova plays a different track, identified on the result screen. First to ten correct placements wins. Both reaching ten together is a draw.
 
 ## Development
 

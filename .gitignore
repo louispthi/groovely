@@ -3,3 +3,7 @@
 .env*
 node_modules/
 __pycache__/
+*.key
+*.pem
+.groovely-passwd
+.groovely-deploy/

@@ -5,7 +5,39 @@ const $=s=>document.querySelector(s)
 const main=$('main'), dialog=$('dialog')
 let fr=(localStorage.lang||navigator.language).startsWith('fr')
 const gated=document.documentElement.hasAttribute('data-private')
-if(gated)window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+// The PHP cookie protects downloads. An already loaded tab also has its own
+// in-memory Spotify session, so close it on logout or server expiry.
+let ended=false, verified=Date.now(), sessionCheck
+function closeSession(){
+ if(ended)return
+ ended=true
+ spotify.disconnect()
+ delete sessionStorage.oauth
+ document.body.replaceChildren()
+ location.replace('/')
+}
+async function verifySession(){
+ if(!gated||ended||Date.now()-verified<60000)return
+ if(!sessionCheck)sessionCheck=(async()=>{
+   const res=await fetch('/session',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout?.(8000)})
+   if(res.status===401)return closeSession()
+   if(res.status!==204)throw Error('offline')
+   verified=Date.now()
+ })().finally(()=>{sessionCheck=null})
+ return sessionCheck
+}
+if(gated){
+ const recheck=()=>verifySession().catch(()=>{verified=0})
+ window.addEventListener('pageshow',e=>{if(e.persisted)closeSession()})
+ window.addEventListener('storage',e=>{
+   if(e.key==='groovelySignout'&&e.newValue)closeSession()
+ })
+ document.addEventListener('visibilitychange',()=>{
+   verified=0
+   if(!document.hidden)recheck()
+ })
+ setInterval(()=>{if(!document.hidden)recheck()},60000)
+}
 const t=(a,b)=>fr?b:a
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
 const btn=(action,text,cls='',disabled=false)=>`<button class="${cls}" data-action="${action}" ${disabled?'disabled':''}>${text}</button>`
@@ -15,8 +47,11 @@ const label=a=>esc(a.name)+' · '+esc(a.artist)
 let screen='home', checking=false, game, tracks=[], lists=[], selection='', playing=false, busy=false, heard=false
 let client=spotify.savedId(), editingId=!client
 let skill=Number(localStorage.skill??1)
+if(![0,1,2].includes(skill))skill=1
 function message(e){
   const errors={
+    offline:t('Check your internet connection and try again.','Vérifie ta connexion Internet et réessaie.'),
+    timeout:t('Spotify took too long to respond. Check playback before trying again.','Spotify met trop de temps à répondre. Vérifie la lecture avant de réessayer.'),
     signout:t('Couldn’t sign out. Check your connection and try again.','Déconnexion impossible. Vérifie ta connexion et réessaie.'),
     client:t('Enter your public Spotify Client ID.','Saisis ton Client ID Spotify public.'),
     session:t('Login session lost. Start and finish sign-in in the same Safari tab.','Session perdue. Utilise le même onglet Safari du début à la fin.'),
@@ -25,6 +60,7 @@ function message(e){
     expired:t('Code expired or already used. Connect again.','Code expiré ou déjà utilisé. Reconnecte-toi.'),
     exchange:t('Spotify could not complete login. Check the redirect URI in Spotify settings.','Connexion incomplète. Vérifie l’URI de redirection dans les réglages Spotify.'),
     auth:t('Please reconnect to Spotify.','Reconnecte-toi à Spotify.'),
+    playlist:t('Spotify returned an incomplete playlist. Refresh and try again.','Playlist incomplète. Actualise et réessaie.'),
     short:t('Too few dated songs. Choose a playlist with at least 11 distinct, playable tracks with dates.','Pas assez de titres datés. Choisis une playlist avec au moins 11 titres différents, disponibles et datés.'),
     pause:t('Pause Spotify manually, then retry your action.','Mets Spotify en pause manuellement, puis réessaie.'),
     noPhone:t('Spotify reported no available phone or active player.','Spotify ne détecte aucun téléphone disponible ni lecteur actif.'),
@@ -137,7 +173,7 @@ function timeline(cards,name){
 }
 function board(){
  return '<div class="row">'+points(t('You','Toi'),game.you)+points('Nova',game.cpu,'cpu')+btn('exit','×','round')+'</div>'+
- (game.result?answer():question())+timeline(game.you,t('Your timeline','Ta frise'))+timeline(game.cpu,t('Nova’s timeline','Frise de Nova'))
+ (game.result?answer():question())+timeline(game.you,t('Your timeline','Ta frise'))+timeline(game.visibleCpu,t('Nova’s timeline','Frise de Nova'))
 }
 function question(){
  const {slot,you,canSkip}=game
@@ -177,6 +213,7 @@ function move(n){
  arrows.replaceWith(html.content.querySelector('[aria-live]').parentElement)
 }
 function draw(){
+ if(ended)return
  $('#lang').textContent=fr?'EN':'FR'
  document.documentElement.lang=fr?'fr':'en'
  main.innerHTML=screen==='home'?home():screen==='preparing'?preparing():board()
@@ -236,11 +273,9 @@ async function checkPlayer(){
 async function act(k){
  if(k==='check')return checkPlayer()
  if(k==='signout'&&gated){
-   const res=await fetch('/logout',{method:'POST',headers:{'X-Groovely':'1'}}).catch(()=>null)
+   const res=await fetch('/logout',{method:'POST',headers:{'X-Groovely':'1'},redirect:'error',signal:AbortSignal.timeout?.(10000)}).catch(()=>null)
    if(res?.status!==204)throw Error('signout')
-   spotify.disconnect()
-   delete sessionStorage.oauth
-   location.replace('/')
+   try{localStorage.groovelySignout=String(Date.now())}finally{closeSession()}
    return
  }
  if(k.startsWith('level')){skill=Number(k.at(-1));localStorage.skill=skill}
@@ -284,13 +319,20 @@ async function act(k){
  draw()
  if(['start','exit','lock','next','home'].includes(k))scrollTo(0,0)
 }
-async function run(fn){
- if(busy)return
+async function run(fn,check=true){
+ if(busy||ended)return
  busy=true
  wake=null
  $('#msg').textContent=''
  main.inert=true
- try{await fn()}catch(e){
+ try{
+   if(check)await verifySession()
+   if(!ended)await fn()
+ }catch(e){
+   if(ended)return
+   if(!spotify.connected()&&screen==='board'){
+     game=null;tracks=[];lists=[];selection='';playing=heard=false;screen='home'
+   }
    if(['invalidClient','exchange'].includes(e.message))editingId=true
    if(screen==='home')draw()
    message(e);scrollTo(0,0)
@@ -298,9 +340,9 @@ async function run(fn){
 }
 main.onclick=e=>{
  const k=e.target.closest('button')?.dataset.action
- if(k)run(()=>act(k))
+ if(k)run(()=>act(k),k!=='signout')
 }
-$('#lang').onclick=()=>{if(!busy){fr=!fr;localStorage.lang=fr?'fr':'en';draw()}}
+$('#lang').onclick=()=>{if(!busy&&!ended){fr=!fr;localStorage.lang=fr?'fr':'en';draw()}}
 $('#help').onclick=()=>{if(!busy)rules()}
 main.addEventListener('click',e=>{if(e.target.id==='uri')e.target.select()})
 main.oninput=e=>{

@@ -48,6 +48,9 @@ export class Match {
     this.slot=Math.floor(this.you.length/2)
     this.result=null
   }
+  // A missed song can come back after Nova got it right. Don't reveal it
+  // in the opponent's timeline while the player is placing it.
+  get visibleCpu(){return this.result?this.cpu:this.cpu.filter(a=>a!==this.track)}
   get bounds(){return gap(this.you,this.slot)}
   place(n){if(!this.result)this.slot=Math.min(this.you.length,Math.max(0,Math.round(n)))}
   skip(){if(!this.result&&this.canSkip)this.deal()}

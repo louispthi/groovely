@@ -1,7 +1,7 @@
 // Only release facts are bundled. No playlist queries leave the browser.
 const normalize = s => s.normalize('NFKD').toLowerCase().replace(/œ/g,'oe').replace(/æ/g,'ae').replace(/[^\p{L}\p{N}]/gu,'')
 const remaster = /\s+(?:[-–—]\s*|[([])(?:\d{4}\s+)?(?:digital(?:ly)?\s+)?re-?master(?:ed|isé(?:e)?)?(?:\s+(?:in\s+)?\d{4})?(?:\s+version)?[)\]]?\s*$/i
-const reissue = /\b(?:re-?master\w*|deluxe|expanded|anniversary|reissue|greatest hits|best of|anthology|compilation|collection|essentials?|box set|réédition|réédité|intégrale|coffret|succès)\b/i
+const reissue = /(?:^|[^\p{L}\p{N}])(?:re-?master\p{L}*|deluxe|expanded|anniversary|reissue|greatest hits|best of|anthology|compilation|collection|essentials?|box set|réédition|rééditée?|intégrale|coffret|succès)(?![\p{L}\p{N}])/iu
 
 export function titleKey(artists,title){
   const name=normalize(title.replace(remaster,''))
@@ -39,13 +39,24 @@ async function lookup(key){
   }
 }
 
+// Spotify dates can have year, month or day precision. Reject impossible
+// calendar dates instead of letting Date silently roll them into a new month.
+function albumRelease(value){
+  if(typeof value!=='string')return 0
+  const parts=/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(value)
+  if(!parts)return 0
+  const [,y,m='01',d='01']=parts
+  const date=new Date(Date.UTC(+y,+m-1,+d))
+  return date<=Date.now() && date.toISOString().slice(0,10)===y+'-'+m+'-'+d ? +y : 0
+}
+
 export async function releaseYear(track){
   if(!table){
     try{table=atob((await import('./wikidata.js')).default)}
     catch{throw Error('catalog')}
   }
   const album=track.album||{}
-  const year=Number(/^(\d{4})(?:-|$)/.exec(album.release_date)?.[1])
+  const year=albumRelease(album.release_date)
   const current=new Date().getFullYear()
   const plain=album.album_type!=='compilation'&&!reissue.test(album.name||'')&&!/\bre-?master/i.test(track.name)
   const albumYear=plain && year>=1850 && year<=current ? year : 0

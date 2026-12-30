@@ -26,9 +26,11 @@ test('wins, losses, no duplicated cards, both timelines sorted at all difficulti
      assert(m.round<300)
      const {track,botTrack,prediction}=m
      assert(!m.you.includes(track)&&!m.cpu.includes(botTrack))
+     assert(!m.visibleCpu.includes(track))
      m.place(i%2?m.you.filter(a=>a.y<track.y).length:track.y<m.you[0].y?m.you.length:0)
      assert.equal(prediction,m.prediction)
      m.confirm()
+     assert.deepEqual(m.visibleCpu,m.cpu)
      for(const cards of [m.you,m.cpu]){
        assert.equal(cards.length,new Set(cards).size)
        assert(cards.every((c,j)=>j===0||cards[j-1].y<=c.y))
@@ -42,4 +44,16 @@ test('wins, losses, no duplicated cards, both timelines sorted at all difficulti
 test('reject invalid years and undersized decks',()=>{
  assert.throws(()=>new Match(deck.slice(0,10),1))
  assert.throws(()=>new Match([{...deck[0],y:0},...deck.slice(1)],2))
+})
+
+test('a recycled song is hidden on Nova’s timeline until confirmation',()=>{
+ const m=new Match(deck,1)
+ m.cpu.push(m.track)
+ const score=m.cpu.length
+ assert.ok(!m.visibleCpu.includes(m.track))
+ assert.equal(m.cpu.length,score)
+ m.botTrack=deck.find(song=>!m.cpu.includes(song))
+ m.prediction=0
+ m.confirm()
+ assert.ok(m.visibleCpu.includes(m.track))
 })

@@ -37,3 +37,16 @@ test('use a regular album date if earlier or no Wikidata match exists',async()=>
  assert.deepEqual(await releaseYear(track('Example','Unknown title',{release_date:'2002-10-01'})),{y:2002})
  assert.deepEqual(await releaseYear(track('Queen','We Will Rock You',{release_date:'1977'})).then(r=>r.y),1977)
 })
+
+test('album fallback requires a valid date and skips French reissues',async()=>{
+ const year=album=>releaseYear(track('No Match','Song',album))
+ for(const release_date of ['2000-00','2000-13','2000-02-31','1999-02-29','1999-bad',2000]){
+   assert.equal(await year({release_date}),undefined,String(release_date))
+ }
+ for(const release_date of ['2000','2000-02','2000-02-29']){
+   assert.deepEqual(await year({release_date}),{y:2000})
+ }
+ for(const name of ['Réédité en 2010','Version rééditée','Album remasterisé']){
+   assert.equal(await year({name,release_date:'2010'}),undefined,name)
+ }
+})

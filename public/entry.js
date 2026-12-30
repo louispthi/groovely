@@ -66,15 +66,22 @@ $('#reveal').onclick=()=>{
  $('#reveal').setAttribute('aria-pressed',String(input.type==='text'))
  render()
 }
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden&&input.type==='text'){
+   input.type='password'
+   $('#reveal').setAttribute('aria-pressed','false')
+   render()
+ }
+})
 input.oninput=()=>{if(error){error='';render()}}
 $('form').onsubmit=async e=>{
  e.preventDefault()
  if(busy)return
  busy=true;error='';render()
  try{
-  const res=await fetch('/login',{method:'POST',headers:{'X-Groovely':'1'},body:new FormData(e.currentTarget)})
+  const res=await fetch('/login',{method:'POST',redirect:'error',signal:AbortSignal.timeout?.(15000),headers:{'X-Groovely':'1'},body:new FormData(e.currentTarget)})
   if(res.status===204){
-   const check=await fetch('/session',{cache:'no-store'})
+   const check=await fetch('/session',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout?.(8000)})
    if(check.status===204){input.value='';location.replace('/'+location.search);return}
    error='cookie'
   }else error=res.status===401?'code':res.status===429?'limit':'offline'

@@ -1,5 +1,6 @@
 """Exercise the actual installer in an empty home with simulated N0C HTTP replies."""
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -49,6 +50,25 @@ fi
             if path.is_file():
                 self.assertEqual(path.read_bytes(),(self.root/path.relative_to('public')).read_bytes())
         self.assertNotEqual(self.install().returncode,0)
+
+    def test_installer_only_copies_the_declared_release(self):
+        src=self.home/'setup'
+        shutil.copytree('public',src/'public')
+        shutil.copy('install.sh',src)
+        (src/'public'/'notes.js').write_text('local draft')
+        target=src/'public'/'game.js'
+        target.unlink()
+        target.symlink_to('spotify.js')
+        def run():
+            return subprocess.run(['bash',str(src/'install.sh')],capture_output=True,text=True,
+                env=dict(os.environ,HOME=str(self.home),PATH=str(self.home)+':'+os.environ['PATH'],STATUS='401'))
+        self.assertNotEqual(run().returncode,0)
+        self.assertFalse(list(self.root.iterdir()))
+        self.assertFalse((self.home/'.groovely-passwd').exists())
+        target.unlink()
+        shutil.copy('public/game.js',target)
+        self.assertEqual(run().returncode,0)
+        self.assertFalse((self.root/'notes.js').exists())
 
     def test_web_server_runs_as_separate_user(self):
         proc=self.install(APACHE_OTHER_USER='1')
