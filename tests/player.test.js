@@ -148,3 +148,40 @@ test('failed discovery and failed targeted playback have distinct errors',async(
   await assert.rejects(player.play(track),{message:'playerLost'})
   assert.deepEqual(calls,[discover,discover,start])
 })
+
+test('setup requires a player and never sends a track as a probe',async()=>{
+  replies=[list(),204,list(),204]
+  assert.equal(await player.preparePlayer(),false)
+  assert.equal(player.playerReady(),false)
+  assert.deepEqual(calls,[discover,'player',discover,'player'])
+})
+test('setup confirms activation before allowing playlists and retains the device',async()=>{
+  replies=[list(phone),204,list(phone),list(active),204]
+  assert.equal(await player.preparePlayer(),true)
+  assert.equal(player.playerReady(),true)
+  assert.equal(await player.preparePlayer(),true)
+  assert.deepEqual(calls,[discover,'player',discover,discover])
+  assert.deepEqual(bodies[1],{device_ids:['phone'],play:false})
+  await player.play(track)
+  assert.equal(calls.at(-1),start)
+  player.disconnect()
+  assert.equal(player.playerReady(),false)
+})
+test('a listed but inactive phone cannot pass setup on an unconfirmed transfer',async()=>{
+  replies=[list(phone),204,...Array(4).fill(list(phone)),list(phone),404,list(phone)]
+  for(let i=0;i<2;i++){
+    assert.equal(await player.preparePlayer(),false)
+    assert.equal(player.playerReady(),false)
+  }
+  assert.ok(!calls.some(path=>path.includes('/play?')))
+})
+test('setup handles cancellation, restricted playback and an active player without an ID',async()=>{
+  replies=[list(active,{...phone,id:'alt'}),list({...active,is_restricted:true}),list(),{device:{id:null}},204]
+  assert.equal(await player.preparePlayer(()=>null),false)
+  await assert.rejects(player.preparePlayer(),{message:'restricted'})
+  assert.equal(player.playerReady(),false)
+  assert.equal(await player.preparePlayer(),true)
+  assert.equal(player.playerReady(),true)
+  await player.play(track)
+  assert.deepEqual(calls,[discover,discover,discover,'player','player/play'])
+})

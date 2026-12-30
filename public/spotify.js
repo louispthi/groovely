@@ -121,7 +121,7 @@ async function available(){
   const player={...current,is_active:true}
   return {options:[player],active:player}
 }
-async function discover(choose){
+async function discover(choose,setup=false){
   let result=await available()
   if(!result.options.length){
     // Connect sometimes registers a phone just after switching back to Safari.
@@ -130,6 +130,7 @@ async function discover(choose){
   }
   const {options,active,empty}=result
   if(!options.length){
+    if(setup)return null
     if(empty)return '' // Last resort: ask Spotify to use its active player.
     throw Error('noPhone')
   }
@@ -137,7 +138,10 @@ async function discover(choose){
   const automatic=only&&(!only.type||phone(only))&&(!active||active===only)
   const selected=automatic?only:await choose(options)
   if(!selected)return null
-  if(!selected.is_active)await activate(selected.id)
+  if(!selected.is_active){
+    const confirmed=await activate(selected.id)
+    if(setup&&!confirmed)return null
+  }
   return target(selected.id)
 }
 
@@ -152,7 +156,7 @@ async function activate(id){
     const selected=(await api('me/player/devices'))?.devices?.find(d=>d?.id===id)
     if(selected?.is_restricted)throw Error('restricted')
     if(!selected)throw Error('transfer')
-    return
+    return selected.is_active===true
   }
   let selected
   for(const delay of [150,350,700,1000]){
@@ -160,16 +164,34 @@ async function activate(id){
     const list=(await api('me/player/devices'))?.devices
     selected=list?.find(d=>d?.id===id)
     if(selected?.is_restricted)throw Error('restricted')
-    if(selected?.is_active)return
+    if(selected?.is_active)return true
   }
   // Some paused players remain listed as inactive. After an accepted transfer,
   // try the exact ID once if it is still reachable. Never fall back to a speaker.
   if(!selected)throw Error('transfer')
+  return false
 }
 
 // Keep the working player across playlists. An empty suffix is Spotify's active
 // player. Undefined means we haven't selected a device for this session yet.
 function resetPlayer(){device=undefined}
+export function playerReady(){return connected()&&device!==undefined}
+export async function preparePlayer(choose){
+  if(playerReady())return true
+  try{
+    // Sign-in alone does not imply the account has a usable player. Never
+    // send a song to test it or count an unconfirmed transfer as ready.
+    const suffix=await discover(choose,true)
+    if(suffix===null)return false
+    device=suffix
+    return true
+  }catch(e){
+    if(e.message==='transfer')return false
+    if(e.message==='404')throw Error('discovery')
+    if(e.message==='403')throw Error('playDenied')
+    throw e
+  }
+}
 export async function play(track,choose){
   let suffix
   try{

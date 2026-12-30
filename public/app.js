@@ -12,7 +12,7 @@ const btn=(action,text,cls='',disabled=false)=>`<button class="${cls}" data-acti
 const tab=(action,label,on)=>`<button data-action="${action}" aria-pressed="${on}">${label}</button>`
 const primary=(k,s)=>btn(k,s+'<span>→</span>','primary')
 const label=a=>esc(a.name)+' · '+esc(a.artist)
-let screen='home', game, tracks=[], lists=[], selection='', playing=false, busy=false, heard=false
+let screen='home', checking=false, game, tracks=[], lists=[], selection='', playing=false, busy=false, heard=false
 let client=spotify.savedId(), editingId=!client
 let skill=Number(localStorage.skill??1)
 function message(e){
@@ -40,12 +40,9 @@ function message(e){
     catalog:t('Couldn’t load the release dates. Reload Groovely and try again.','Dates indisponibles. Recharge Groovely et réessaie.')
   }
   if(['noPhone','transfer','playerLost'].includes(e.message)){
-    const open=t('Open Spotify','Ouvrir Spotify')
     const hint=t('Start any song on this phone. Return here and Groovely will retry once.',
       'Lance un titre sur ce téléphone. À ton retour, Groovely réessaiera une fois.')
-    const url=/iPhone|iPad|iPod/.test(navigator.userAgent)?'spotify:':'https://open.spotify.com/'
-    $('#msg').innerHTML=`<strong>${errors[e.message]}</strong><p>${hint}</p>
-      <a id="wake" href="${url}" ${url==='spotify:'?'':'target="_blank"'} rel="noopener noreferrer">${open}</a>`
+    $('#msg').innerHTML=`<strong>${errors[e.message]}</strong><p>${hint}</p>${openSpotify()}`
     return
   }
   $('#msg').textContent=errors[e.message]||t('Action failed. Check your connection and retry.','Échec. Vérifie ta connexion et réessaie.')
@@ -57,6 +54,11 @@ $('#msg').addEventListener('click',e=>{
  if(e.target.id==='wake'&&!busy)wake={track:game.track,expires:Date.now()+90000}
 })
 document.addEventListener('visibilitychange',()=>{
+ // Returning during setup checks the device only. No song starts here.
+ if(!document.hidden&&screen==='home'&&spotify.connected()&&!spotify.playerReady()&&!busy&&!dialog.open){
+   run(checkPlayer)
+   return
+ }
  if(!wake)return
  if(document.hidden){wake.left=true;return}
  const pending=wake
@@ -64,7 +66,26 @@ document.addEventListener('visibilitychange',()=>{
  if(pending.left&&Date.now()<pending.expires&&!busy&&!playing&&!dialog.open&&
     screen==='board'&&!game.result&&game.track===pending.track)run(()=>act('play'))
 })
+function openSpotify(){
+ const url=/iPhone|iPad|iPod/.test(navigator.userAgent)?'spotify:':'https://open.spotify.com/'
+ return `<a id="wake" href="${url}" ${url==='spotify:'?'':'target="_blank"'} rel="noopener noreferrer">${t('Open Spotify','Ouvrir Spotify')}</a>`
+}
+const disconnectButton=()=>btn('logout',t('Disconnect Spotify','Déconnecter Spotify'),'id-link')
+function setup(){
+ const instructions=checking?
+   `<h2>${t('Checking Spotify…','Vérification de Spotify…')}</h2>`:
+   `<h2>${t('Start a song in Spotify','Lance un titre dans Spotify')}</h2>
+   <p>${t('Leave it playing on this phone and come back here. Groovely will check the connection automatically.',
+    'Laisse la musique jouer sur ce téléphone et reviens ici. Groovely vérifiera la connexion automatiquement.')}</p>
+   ${openSpotify()}
+   ${btn('check',t('Check again','Vérifier à nouveau'),'id-link')}`
+ return `<section class="setup" role="status">
+ <img src="icon.png" class="${checking?'playing':''}" alt="">
+ <div class="status">${t('Spotify account connected','Compte Spotify connecté')}</div>
+ ${instructions}</section>${checking?'':disconnectButton()}`
+}
 function home(){
+ if(spotify.connected()&&(checking||!spotify.playerReady()))return setup()
  const levels=fr?['Relax','Normal','Expert']:['Chill','Normal','Expert']
  return `<section class="poster"><h1>${t('Play it.<br>Place it.','Écoute.<br>Classe.')}</h1><img src="icon.png" alt=""></section>
  <h2>${t('You vs. Nova','Toi contre Nova')}</h2>
@@ -89,11 +110,12 @@ function clientSettings(){
 function connection(){
  if(!spotify.connected())return `<h2>Spotify Premium</h2><p>${t('Use your playlists and control Spotify on your active device. Playback may replace your queue.','Utilise tes playlists et contrôle Spotify sur ton appareil actif. La file peut être remplacée.')}</p>
  ${clientSettings()}`
- return `<h2>${t('Your playlist','Ta playlist')}</h2>
+ return `<div class="status" role="status">${t('Spotify connected and ready','Spotify est prêt')}</div>
+ <h2>${t('Your playlist','Ta playlist')}</h2>
  <p>${t('Pick a playlist with at least 11 songs. Groovely looks up the years for you.','Choisis une playlist d’au moins 11 titres. Groovely trouve les années de sortie pour toi.')}</p>
  <select id="list" aria-label="Playlist">${lists.map(a=>`<option value="${esc(a.id)}" ${selection===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select>
  ${lists.length?primary('load',t('Play solo','Jouer en solo')):primary('refresh',t('Refresh','Actualiser'))}
- ${btn('logout',t('Disconnect Spotify','Déconnecter Spotify'),'id-link')}`
+ ${disconnectButton()}`
 }
 function preparing(){
  return `<section class="art" role="status">
@@ -201,7 +223,18 @@ async function stop(){
  playing=false
 }
 async function refresh(){lists=await spotify.playlists();selection=lists[0]?.id||''}
+async function checkPlayer(){
+ checking=true
+ draw()
+ try{
+   if(await spotify.preparePlayer(chooseDevice)&&!lists.length)await refresh()
+ }finally{
+   checking=false
+   draw()
+ }
+}
 async function act(k){
+ if(k==='check')return checkPlayer()
  if(k==='signout'&&gated){
    const res=await fetch('/logout',{method:'POST',headers:{'X-Groovely':'1'}}).catch(()=>null)
    if(res?.status!==204)throw Error('signout')
@@ -225,6 +258,10 @@ async function act(k){
  if(k==='connect')return spotify.authorize(client.trim())
  if(k==='refresh')await refresh()
  if(k==='logout'){spotify.disconnect();lists=[];tracks=[];selection='';client=spotify.savedId();editingId=!client}
+ if((k==='load'||k==='start')&&!spotify.playerReady()){
+   screen='home'
+   return checkPlayer()
+ }
  if(k==='load'){
    screen='preparing'
    draw()
@@ -291,6 +328,6 @@ main.onpointerup=e=>{
 }
 main.onpointercancel=()=>{if(drag)drag.el.style.transform='';drag=null}
 run(async()=>{
- if(await spotify.callback())await refresh()
+ if(await spotify.callback())return checkPlayer()
  draw()
 })

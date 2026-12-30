@@ -73,3 +73,13 @@ dialog::backdrop{background:#19162688}
 .players button:not(.id-link){background:var(--sun);min-height:50px}
 #msg p{color:inherit;margin:6px 0 10px}
 #wake{display:grid;place-items:center;min-height:44px;padding:0 14px;background:var(--ink);color:var(--paper);border-radius:24px;text-decoration:none;font-weight:800}
+
+.status{display:flex;align-items:center;gap:9px;margin:21px 0 0;font-size:14px}
+.status::before{content:"";width:10px;height:10px;background:#14855d;border-radius:50%;box-shadow:0 0 0 4px #14855d18}
+.setup{text-align:center;padding:24px 20px 12px;background:#fff;border-radius:28px}
+.setup img{display:block;width:clamp(106px,20svh,175px);border-radius:50%;margin:auto}
+.setup .status{justify-content:center}
+.setup h2{font-size:clamp(23px,6.5vw,30px);line-height:1.1;letter-spacing:-.8px}
+.setup p{font-size:16px;margin:14px auto 20px;max-width:34ch}
+.setup #wake{min-height:54px;font-weight:850}
+.setup .id-link{margin-top:8px}
