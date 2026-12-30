@@ -34,12 +34,16 @@ with sync_playwright() as p:
  phone=dict(id='test',type='Smartphone',name='My iPhone',is_active=False)
  devices=[dict(id='other',type='Speaker',name='Kitchen',is_active=False),phone]
  responses=[]
+ # A second playlist with equal dates guarantees a ten-round draw.
+ equal_years=[item(100+i,'Test',str(i)) for i in range(11)]
+ for row in equal_years:row['item']['album']=dict(album_type='album',release_date='2000')
  def api(route):
   url=route.request.url
   requests.append(url)
   if '/play?' in url:played.append(route.request.post_data_json['uris'][0])
   if '/token' in url:route.fulfill(json=dict(access_token='fake',expires_in=3600))
-  elif '/me/playlists' in url:route.fulfill(json=dict(items=[dict(name='My playlist',id='abc')]))
+  elif '/me/playlists' in url:route.fulfill(json=dict(items=[dict(name='My playlist',id='abc'),dict(name='Second',id='xyz')]))
+  elif '/xyz/items' in url:route.fulfill(json=dict(items=equal_years))
   elif '/items' in url:route.fulfill(json=dict(items=rows))
   elif url.endswith('/me/player/devices'):
    route.fulfill(json=dict(devices=responses.pop(0) if responses else devices))
@@ -143,6 +147,29 @@ with sync_playwright() as p:
  assert sum(url.endswith('/me/player/devices') for url in requests)==3
  assert sum(url.endswith('/play?device_id=test') for url in requests)==4
  assert sum(url.endswith('/pause?device_id=test') for url in requests)==4
+ # Switching playlists after exiting AND after finishing must keep the
+ # successful phone, even if Spotify no longer advertises it while paused.
+ devices=[]
+ t.locator('#list').select_option('xyz')
+ tap('load')
+ for i in range(10):
+  if i:tap('next')
+  tap('play')
+  t.locator('[data-action=pause]').wait_for()
+  assert requests[-1].endswith('/play?device_id=test'),requests[-1]
+  assert int(played[-1].split(':')[-1])>=100
+  tap('lock')
+  t.locator('.answer').wait_for()
+ tap('home')
+ t.locator('#list').select_option('abc')
+ tap('load');tap('play')
+ t.locator('[data-action=pause]').wait_for()
+ assert requests[-1].endswith('/play?device_id=test')
+ assert int(played[-1].split(':')[-1])<100
+ assert len(played)==15 and len(transfers)==1
+ assert sum(url.endswith('/me/player/devices') for url in requests)==3
+ tap('exit');tap('logout');tap('connect')
+ t.locator('[data-action=logout]').wait_for()
  # Multiple phones, cancellation, no usable device, then retry on the same round.
  devices=[phone,dict(phone,id='second',name='Other <phone> & friends')]
  tap('load')
@@ -156,23 +183,46 @@ with sync_playwright() as p:
  assert t.locator('[data-action=lock]').is_disabled()
  devices=[dict(id='speaker',type='Speaker',is_active=False)]
  tap('play')
- t.get_by_text('Lecteur introuvable.',exact=False).wait_for()
- assert len(played)==4 and len(transfers)==1
+ t.get_by_text('Spotify ne détecte aucun téléphone',exact=False).wait_for()
+ assert len(played)==15 and len(transfers)==1
  assert t.locator('[data-action=lock]').is_disabled()
+ snap('recovery-fr')
+ assert t.get_by_text('Ouvrir Spotify',exact=True).is_visible()
+ # Model an iOS app switch without opening an external site. Only the explicit
+ # shortcut should arm playback, once, on return to the same question.
+ def switch_back():
+  t.evaluate('''() => {
+   for(const hidden of [true,false]){
+    Object.defineProperty(document,'hidden',{configurable:true,value:hidden})
+    document.dispatchEvent(new Event('visibilitychange'))
+   }
+   delete document.hidden
+  }''')
+ switch_back()
+ assert t.locator('#wake').is_visible()
+ assert t.locator('#wake').get_attribute('href') in ['spotify:','https://open.spotify.com/']
+ t.locator('#wake').evaluate("a=>a.addEventListener('click',e=>e.preventDefault())")
+ t.locator('#wake').click()
  devices=[dict(phone,id='second'),phone]
+ switch_back()
+ t.get_by_text('Où lancer la musique ?').wait_for()
+ t.get_by_text('Annuler',exact=True).click()
+ t.locator('dialog').wait_for(state='hidden')
+ switch_back()
+ assert not t.locator('main').evaluate('el=>el.inert')
  t.locator('#lang').click()
  tap('play')
  t.get_by_text('Where should we play?').wait_for()
  t.locator('dialog button[value="1"]').click()
  t.locator('[data-action=pause]').wait_for()
- assert len(played)==5 and transfers[-1]==dict(device_ids=['test'],play=False)
+ assert len(played)==16 and transfers[-1]==dict(device_ids=['test'],play=False)
  assert t.locator('[data-action=lock]').is_enabled()
  assert not t.locator('#msg').inner_text()
  tap('exit')
  t.locator('[data-action=load]').wait_for()
- assert attempts==['a'*32,'a'*32,'b'*32]
+ assert attempts==['a'*32,'a'*32,'b'*32,'b'*32]
  assert t.evaluate('localStorage.clientId')=='b'*32
  assert 'fake' not in t.evaluate('JSON.stringify([localStorage,sessionStorage])')
  assert not errors,errors
- print('PASS Spotify-only UI, drag, reveal, resize, French, exit, saved Client ID, mocked Spotify login and multi-turn remote')
+ print('PASS Spotify-only UI, drag, reveal, resize, French, exit, Spotify login, playlist changes, session reset and return retry (mocked)')
  b.close()

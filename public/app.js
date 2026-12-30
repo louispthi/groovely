@@ -27,7 +27,10 @@ function message(e){
     auth:t('Please reconnect to Spotify.','Reconnecte-toi à Spotify.'),
     short:t('Too few dated songs. Choose a playlist with at least 11 distinct, playable tracks with dates.','Pas assez de titres datés. Choisis une playlist avec au moins 11 titres différents, disponibles et datés.'),
     pause:t('Pause Spotify manually, then retry your action.','Mets Spotify en pause manuellement, puis réessaie.'),
-    device:t('Spotify couldn’t reach a player. Open Spotify on this phone, then return and tap Play track. If needed, start a song in Spotify first.','Lecteur introuvable. Ouvre Spotify sur ce téléphone, puis reviens et touche Écouter. Au besoin, lance d’abord un titre dans Spotify.'),
+    noPhone:t('Spotify reported no available phone or active player.','Spotify ne détecte aucun téléphone disponible ni lecteur actif.'),
+    transfer:t('Spotify found the phone but lost it during activation.','Spotify a détecté le téléphone, puis l’a perdu pendant l’activation.'),
+    playerLost:t('Spotify couldn’t start playback on the selected device.','Spotify n’a pas pu démarrer la lecture sur l’appareil choisi.'),
+    discovery:t('Spotify couldn’t check your devices. Try again.','Spotify n’a pas pu vérifier tes appareils. Réessaie.'),
     restricted:t('Spotify can’t control this device. Choose this phone in Spotify, then try again.','Spotify ne peut pas contrôler cet appareil. Sélectionne ce téléphone dans Spotify et réessaie.'),
     playDenied:t('Spotify refused playback. Check Premium and the selected device in Spotify.','Spotify a refusé la lecture. Vérifie ton abonnement Premium et l’appareil sélectionné dans Spotify.'),
     '403':t('Check Premium, app access and playlist ownership.','Vérifie Premium, l’accès et le propriétaire de la playlist.'),
@@ -36,8 +39,31 @@ function message(e){
     'Invalid deck':t('Try another playlist.','Essaie une autre playlist.'),
     catalog:t('Couldn’t load the release dates. Reload Groovely and try again.','Dates indisponibles. Recharge Groovely et réessaie.')
   }
+  if(['noPhone','transfer','playerLost'].includes(e.message)){
+    const open=t('Open Spotify','Ouvrir Spotify')
+    const hint=t('Start any song on this phone. Return here and Groovely will retry once.',
+      'Lance un titre sur ce téléphone. À ton retour, Groovely réessaiera une fois.')
+    const url=/iPhone|iPad|iPod/.test(navigator.userAgent)?'spotify:':'https://open.spotify.com/'
+    $('#msg').innerHTML=`<strong>${errors[e.message]}</strong><p>${hint}</p>
+      <a id="wake" href="${url}" ${url==='spotify:'?'':'target="_blank"'} rel="noopener noreferrer">${open}</a>`
+    return
+  }
   $('#msg').textContent=errors[e.message]||t('Action failed. Check your connection and retry.','Échec. Vérifie ta connexion et réessaie.')
 }
+// Only the explicit Spotify shortcut arms a single return attempt. Ordinary
+// tab switches, a different turn, and later visits must never start music.
+let wake
+$('#msg').addEventListener('click',e=>{
+ if(e.target.id==='wake'&&!busy)wake={track:game.track,expires:Date.now()+90000}
+})
+document.addEventListener('visibilitychange',()=>{
+ if(!wake)return
+ if(document.hidden){wake.left=true;return}
+ const pending=wake
+ wake=null
+ if(pending.left&&Date.now()<pending.expires&&!busy&&!playing&&!dialog.open&&
+    screen==='board'&&!game.result&&game.track===pending.track)run(()=>act('play'))
+})
 function home(){
  const levels=fr?['Relax','Normal','Expert']:['Chill','Normal','Expert']
  return `<section class="poster"><h1>${t('Play it.<br>Place it.','Écoute.<br>Classe.')}</h1><img src="icon.png" alt=""></section>
@@ -207,10 +233,10 @@ async function act(k){
    k='start'
  }
  if(k==='start'){game=new Match(tracks,skill);screen='board';heard=false}
- if(k==='home'){spotify.resetPlayer();screen='home';game=null}
+ if(k==='home'){screen='home';game=null}
  if(k==='exit'){
    if(!confirm(t('End this game?','Quitter la partie ?')))return
-   try{await stop()}finally{spotify.resetPlayer();screen='home';game=null;playing=false;draw()}
+   try{await stop()}finally{screen='home';game=null;playing=false;draw()}
  }
  if(k==='play')await play()
  if(['pause','skip','lock'].includes(k))await stop()
@@ -224,6 +250,7 @@ async function act(k){
 async function run(fn){
  if(busy)return
  busy=true
+ wake=null
  $('#msg').textContent=''
  main.inert=true
  try{await fn()}catch(e){

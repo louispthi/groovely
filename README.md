@@ -21,7 +21,9 @@ A private, bilingual, mobile-first game for Spotify Premium. Play against Nova o
 
 On the first **Play track** tap, Groovely checks Spotify Connect for available devices. A single controllable phone is selected automatically. If it is inactive, Groovely requests a transfer and waits briefly for Spotify to switch. Spotify does not identify which phone runs the browser. Multiple phones or an active speaker bring up a device picker. An inactive speaker is never selected. If the device list is empty, Groovely checks the current player and can still request playback on Spotify’s active device.
 
-The working device stays in memory across turns and replays. An expired ID triggers a fresh lookup. Leaving the match or disconnecting clears the choice. A website cannot launch a suspended Spotify app in the background. If your phone is unavailable, open Spotify and return to Groovely. Start a song in Spotify first if needed.
+Groovely keeps the working player in memory across turns, games and playlist changes in the same Spotify session. Disconnecting or reloading clears it. A missing device ID triggers a fresh lookup. If Spotify has yet to list a usable phone, Groovely checks again after a short delay. If a transfer has no session to move, Groovely can still request playback on the same phone if it remains listed.
+
+A website cannot wake a suspended iPhone app in the background. If opening Spotify alone didn’t register the phone, tap **Open Spotify**, start any song on the same Premium account, and return to the game. The shortcut arms one automatic retry on return to the same turn within 90 seconds. If the browser does not detect the switch, tap **Play track** again. The shortcut never includes the mystery track.
 
 The reported personal permission was not independently verified. Spotify’s published developer policy lists games and quizzes under prohibited applications. Confirm the scope covers this app, including solo play, remote controls and hidden titles, before relying on that exception. No commercial or public use is intended. https://developer.spotify.com/policy
 

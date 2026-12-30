@@ -107,19 +107,31 @@ export async function tracks(id){
 // Only select an inactive device automatically when it's the sole available phone.
 const phone=d=>d.type?.toLowerCase()==='smartphone'
 const target=id=>id?'?device_id='+encodeURIComponent(id):''
-async function discover(choose){
-  let devices=(await api('me/player/devices'))?.devices?.filter(Boolean)||[]
-  if(!devices.length){
-    // Some players are missing from Connect's list. Preserve active-player support.
-    const current=(await api('me/player'))?.device
-    if(!current)return ''
-    devices=[{...current,is_active:true}]
-  }
-  const active=devices.find(d=>d.is_active)
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function available(){
+  const devices=(await api('me/player/devices'))?.devices?.filter(Boolean)||[]
   const options=devices.filter(d=>!d.is_restricted&&(d.is_active||(phone(d)&&d.id)))
+  const active=devices.find(d=>d.is_active)
+  if(options.length)return {options,active}
+  if(active?.is_restricted||devices.some(d=>phone(d)&&d.is_restricted))throw Error('restricted')
+  // An unrelated idle speaker can be listed even when the current phone is omitted.
+  const current=(await api('me/player'))?.device
+  if(current?.is_restricted)throw Error('restricted')
+  if(!current)return {options,empty:!devices.length}
+  const player={...current,is_active:true}
+  return {options:[player],active:player}
+}
+async function discover(choose){
+  let result=await available()
+  if(!result.options.length){
+    // Connect sometimes registers a phone just after switching back to Safari.
+    await wait(900)
+    result=await available()
+  }
+  const {options,active,empty}=result
   if(!options.length){
-    if(active?.is_restricted||devices.some(d=>phone(d)&&d.is_restricted))throw Error('restricted')
-    throw Error('device')
+    if(empty)return '' // Last resort: ask Spotify to use its active player.
+    throw Error('noPhone')
   }
   const only=options.length===1&&options[0]
   const automatic=only&&(!only.type||phone(only))&&(!active||active===only)
@@ -132,10 +144,19 @@ async function discover(choose){
 async function activate(id){
   // A successful transfer can precede the actual switch. Wait for Connect
   // before starting the mystery track. Never request resuming the old queue.
-  await api('me/player',{device_ids:[id],play:false})
+  try{await api('me/player',{device_ids:[id],play:false})}
+  catch(e){
+    if(e.message!=='404')throw e
+    // With nothing playing there may be no session to transfer. Only try
+    // direct playback if Connect still lists the exact phone we selected.
+    const selected=(await api('me/player/devices'))?.devices?.find(d=>d?.id===id)
+    if(selected?.is_restricted)throw Error('restricted')
+    if(!selected)throw Error('transfer')
+    return
+  }
   let selected
   for(const delay of [150,350,700,1000]){
-    await new Promise(resolve=>setTimeout(resolve,delay))
+    await wait(delay)
     const list=(await api('me/player/devices'))?.devices
     selected=list?.find(d=>d?.id===id)
     if(selected?.is_restricted)throw Error('restricted')
@@ -143,13 +164,14 @@ async function activate(id){
   }
   // Some paused players remain listed as inactive. After an accepted transfer,
   // try the exact ID once if it is still reachable. Never fall back to a speaker.
-  if(!selected)throw Error('device')
+  if(!selected)throw Error('transfer')
 }
 
-// Keep the working player across turns. An empty suffix is Spotify's active
-// player. Undefined means we haven't selected a device for this match yet.
-export function resetPlayer(){device=undefined}
+// Keep the working player across playlists. An empty suffix is Spotify's active
+// player. Undefined means we haven't selected a device for this session yet.
+function resetPlayer(){device=undefined}
 export async function play(track,choose){
+  let suffix
   try{
     if(device!==undefined){
       try{
@@ -161,14 +183,14 @@ export async function play(track,choose){
         resetPlayer()
       }
     }
-    const suffix=await discover(choose)
+    suffix=await discover(choose)
     if(suffix===null)return false
     await api('me/player/play'+suffix,{uris:[track.uri]})
     device=suffix
     return true
   }catch(e){
     resetPlayer()
-    if(e.message==='404')throw Error('device')
+    if(e.message==='404')throw Error(suffix===undefined?'discovery':suffix?'playerLost':'noPhone')
     if(e.message==='403')throw Error('playDenied')
     throw e
   }

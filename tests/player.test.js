@@ -24,10 +24,13 @@ globalThis.fetch=async (url,init)=>{
   if(reply instanceof Error)throw reply
   return typeof reply==='number'?new Response(null,{status:reply}):Response.json(reply)
 }
-test.beforeEach(async()=>{
+async function reconnect(){
   player.disconnect()
   globalThis.sessionStorage={oauth:JSON.stringify({state:'test',id:'mock',verifier:'mock'})}
   await player.callback()
+}
+test.beforeEach(async()=>{
+  await reconnect()
   calls.length=bodies.length=0
 })
 test('inactive phone transfers once, waits for activation, and stays selected across turns',async()=>{
@@ -40,11 +43,11 @@ test('inactive phone transfers once, waits for activation, and stays selected ac
   assert.deepEqual(bodies[1],{device_ids:['phone'],play:false})
   assert.deepEqual(bodies[4],{uris:[track.uri]})
 })
-test('an active phone uses direct play and a new match rediscovers it',async()=>{
+test('disconnecting discards the working player before a new Spotify session',async()=>{
   replies=[list(active,speaker),204,204,list(active),204]
   await player.play(track)
   await player.pause()
-  player.resetPlayer()
+  await reconnect()
   await player.play(track)
   assert.deepEqual(calls,[discover,start,pause,discover,start])
 })
@@ -58,25 +61,25 @@ test('expired cached target rediscovers the new phone and pauses on the right de
 })
 test('a missing player state or a null ID still permits active-player commands',async()=>{
   for(const state of [204,{device:{id:null}}]){
-    player.resetPlayer()
-    replies=[list(),state,204,204]
+    await reconnect()
+    replies=state===204?[list(),204,list(),204,204,204]:[list(),state,204,204]
     await player.play(track)
     await player.pause()
   }
-  assert.deepEqual(calls,Array(2).fill([discover,'player','player/play','player/pause']).flat())
+  assert.deepEqual(calls,[discover,'player',discover,'player','player/play','player/pause',discover,'player','player/play','player/pause'])
 })
 test('a genuinely offline player gets a fresh lookup on manual retry',async()=>{
-  replies=[list(),204,404,list(active),204]
-  await assert.rejects(player.play(track),{message:'device'})
+  replies=[list(),204,list(),204,404,list(active),204]
+  await assert.rejects(player.play(track),{message:'noPhone'})
   await player.play(track)
-  assert.deepEqual(calls,[discover,'player','player/play',discover,start])
+  assert.deepEqual(calls,[discover,'player',discover,'player','player/play',discover,start])
 })
 test('no commands to restricted devices, inactive speakers, or inactive phones without an ID',async()=>{
-  replies=[list({...active,is_restricted:true}),list(speaker),list({...phone,id:null}),list(),{device:{is_restricted:true}}]
-  for(const message of ['restricted','device','device','restricted']){
+  replies=[list({...active,is_restricted:true}),list(speaker),204,list(speaker),204,list({...phone,id:null}),204,list({...phone,id:null}),204,list(),{device:{is_restricted:true}}]
+  for(const message of ['restricted','noPhone','noPhone','restricted']){
     await assert.rejects(player.play(track),{message})
   }
-  assert.deepEqual(calls,[discover,discover,discover,discover,'player'])
+  assert.deepEqual(calls,[discover,...Array(5).fill([discover,'player']).flat()])
 })
 test('multiple phones require a choice and cancelling leaves playback untouched',async()=>{
   const options=[phone,{...active,id:'second'}]
@@ -94,16 +97,16 @@ test('an active speaker alongside the phone requires a choice',async()=>{
 })
 test('transfer timeout and new restrictions never play on a different device',async()=>{
   replies=[list(phone),204,list(),list(speaker),list(phone),list(),list(phone),204,list({...active,is_restricted:true})]
-  await assert.rejects(player.play(track),{message:'device'})
+  await assert.rejects(player.play(track),{message:'transfer'})
   await assert.rejects(player.play(track),{message:'restricted'})
   assert.deepEqual(calls,[discover,'player',discover,discover,discover,discover,discover,'player',discover])
 })
 test('no retries on denied, rate limited or uncertain commands',async()=>{
-  replies=[list(phone),403,list(active),429,list(active),500,list(phone),new Error('offline'),list(phone),404]
-  for(const message of ['playDenied','429','500','offline','device']){
+  replies=[list(phone),403,list(active),429,list(active),500,list(phone),new Error('offline'),list(phone),404,list()]
+  for(const message of ['playDenied','429','500','offline','transfer']){
     await assert.rejects(player.play(track),{message})
   }
-  assert.deepEqual(calls,[discover,'player',discover,start,discover,start,discover,'player',discover,'player'])
+  assert.deepEqual(calls,[discover,'player',discover,start,discover,start,discover,'player',discover,'player',discover])
 })
 
 test('an active speaker alone needs confirmation, including when absent from the device list',async()=>{
@@ -117,4 +120,31 @@ test('an accepted transfer with a stale inactive flag tries only that phone',asy
   replies=[list(phone),204,...Array(4).fill(list(phone,speaker)),204]
   await player.play(track)
   assert.deepEqual(calls,[discover,'player',discover,discover,discover,discover,start])
+})
+
+test('a delayed phone is discovered before asking for manual activation',async()=>{
+  replies=[list(),204,list(active),204]
+  await player.play(track)
+  assert.deepEqual(calls,[discover,'player',discover,start])
+})
+test('an unrelated idle speaker does not hide the current player',async()=>{
+  replies=[list(speaker),{device:active},204]
+  await player.play(track)
+  assert.deepEqual(calls,[discover,'player',start])
+})
+test('a missing transfer session still allows direct play to the same listed phone',async()=>{
+  replies=[list(phone),404,list(phone,speaker),204]
+  await player.play(track)
+  assert.deepEqual(calls,[discover,'player',discover,start])
+})
+test('a failed transfer never sends playback to a replacement phone',async()=>{
+  replies=[list(phone),404,list({...active,id:'different'})]
+  await assert.rejects(player.play(track),{message:'transfer'})
+  assert.deepEqual(calls,[discover,'player',discover])
+})
+test('failed discovery and failed targeted playback have distinct errors',async()=>{
+  replies=[404,list(active),404]
+  await assert.rejects(player.play(track),{message:'discovery'})
+  await assert.rejects(player.play(track),{message:'playerLost'})
+  assert.deepEqual(calls,[discover,discover,start])
 })
