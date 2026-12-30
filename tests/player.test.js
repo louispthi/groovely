@@ -17,12 +17,14 @@ const calls=[],bodies=[]
 let replies
 globalThis.fetch=async (url,init)=>{
   if(url.endsWith('/api/token'))return Response.json({access_token:'mock',expires_in:3600})
-  calls.push(url.split('/v1/me/')[1])
+  const path=url.includes('/v1/me/')?url.split('/v1/me/')[1]:url.split('/v1/')[1]
+  calls.push(path)
   bodies.push(init.body?JSON.parse(init.body):null)
-  assert.equal(init.method||'GET',calls.at(-1)===discover||(!init.body&&calls.at(-1)==='player')?'GET':'PUT')
+  assert.equal(init.method||'GET',path===discover||path.startsWith('playlists')||(!init.body&&path==='player')?'GET':'PUT')
   const reply=replies.shift()
   assert.notEqual(reply,undefined,'unexpected request: '+url)
   if(reply instanceof Error)throw reply
+  if(reply instanceof Response)return reply
   return typeof reply==='number'?new Response(null,{status:reply}):Response.json(reply)
 }
 async function reconnect(){
@@ -186,3 +188,113 @@ test('setup handles cancellation, restricted playback and an active player witho
   await player.play(track)
   assert.deepEqual(calls,[discover,discover,discover,'player','player/play'])
 })
+
+const makeItems=(base,count=11)=>({items:Array.from({length:count},(_,i)=>({
+  item:{id:base+i,name:'Song '+base+i,artists:[{name:'Artist '+i}],uri:'spotify:track:'+base+i,album:{release_date:'1999'}}
+}))})
+const spotifyError=(status,message,reason)=>Response.json({error:{status,message,...(reason?{reason}:{})}},{status})
+
+test('setup followed by playlist loading and first playback retains and reactivates the confirmed phone',async()=>{
+  // An inactive /me/player session must not pass setup without confirmed activation.
+  replies=[
+    list(),{is_playing:false,device:{...phone,is_active:false}},204,...Array(4).fill(list(phone)),
+    list(active),
+    {items:[{id:'mix1',name:'First Mix'}]},
+    makeItems('a'),
+    204,
+    // Dormant 403 Restriction violated re-activates the same confirmed phone even alongside a second phone,
+    // and tolerates one transient post-transfer 404 before starting playback.
+    spotifyError(403,'Player command failed: Restriction violated','UNKNOWN'),
+    list({...phone,id:'other',name:'Work Phone'},phone),
+    204,list(active),404,204
+  ]
+  assert.equal(await player.preparePlayer(),false)
+  assert.equal(player.playerReady(),false)
+  assert.ok(!calls.some(path=>path.includes('/play')))
+
+  assert.equal(await player.preparePlayer(),true)
+  assert.equal(player.playerReady(),true)
+  const lists=await player.playlists()
+  assert.equal(lists.length,1)
+  const deck=await player.tracks(lists[0].id)
+  assert.equal(player.playerReady(),true)
+  assert.equal(await player.play(deck[0],()=>{throw Error('unexpected picker')}),true)
+  assert.deepEqual(calls.slice(7,11),[discover,'playlists?limit=50&offset=0',calls[9],start])
+  assert.ok(calls[9].startsWith('playlists/mix1/'))
+  assert.equal(await player.play(deck[1],()=>{throw Error('unexpected picker')}),true)
+  assert.deepEqual(calls.slice(10),[start,start,discover,'player',discover,start,start])
+})
+
+test('changing playlists in the same session keeps the confirmed device across already-paused and transient errors',async()=>{
+  replies=[
+    list(active),
+    makeItems('first'),
+    204,
+    // Track already finished or paused on the phone before locking in / exiting:
+    spotifyError(403,'Player command failed: Restriction violated','UNKNOWN'),
+    {is_playing:false,device:{...phone,is_active:false}},
+    makeItems('second'),
+    429,
+    204,
+    // Phone already went idle while pausing before another playlist switch:
+    spotifyError(404,'Player command failed: No active device found','NO_ACTIVE_DEVICE'),
+    makeItems('third'),
+    204
+  ]
+  assert.equal(await player.preparePlayer(),true)
+  const first=await player.tracks('first')
+  assert.equal(await player.play(first[0]),true)
+  await player.pause()
+  assert.equal(player.playerReady(),true)
+
+  const second=await player.tracks('second')
+  assert.equal(player.playerReady(),true)
+  await assert.rejects(player.play(second[0]),{message:'429'})
+  assert.equal(player.playerReady(),true)
+  assert.equal(await player.play(second[0]),true)
+  await player.pause()
+  assert.equal(player.playerReady(),true)
+
+  const third=await player.tracks('third')
+  assert.equal(await player.play(third[0]),true)
+  assert.deepEqual(calls.filter(c=>c.startsWith('player/play')),[start,start,start,start])
+  assert.equal(calls.filter(c=>c===discover).length,1)
+})
+
+test('genuine device loss mid-game never silently switches to another device and recovers when the phone returns',async()=>{
+  const otherPhone={id:'drawer',type:'Smartphone',name:'iPhone',is_active:false,is_restricted:false}
+  const myIPhone={...phone,name:'iPhone'}
+  replies=[
+    list({...myIPhone,is_active:true}),
+    204,204,
+    // Mid-game genuine loss: empty Connect list must not fall back to untargeted /player/play.
+    spotifyError(404,'Device not found'),
+    list(),204,list(),204,
+    // Retry while another inactive iPhone with the same generic name is listed: must ask, never silently switch.
+    list(otherPhone),
+    // User wakes their own iPhone (even if Connect rotated its device_id):
+    list({...myIPhone,id:'rotated',is_active:true}),
+    204
+  ]
+  assert.equal(await player.preparePlayer(),true)
+  assert.equal(await player.play(track),true)
+  await player.pause()
+
+  await assert.rejects(player.play(track),{message:'noPhone'})
+  assert.equal(player.playerReady(),false)
+  assert.ok(!calls.includes('player/play'))
+
+  let prompted=0
+  assert.equal(await player.play(track,options=>{
+    prompted++
+    assert.deepEqual(options,[otherPhone])
+    return null
+  }),false)
+  assert.equal(prompted,1)
+  assert.equal(player.playerReady(),false)
+
+  assert.equal(await player.play(track,()=>{throw Error('unexpected picker')}),true)
+  assert.equal(player.playerReady(),true)
+  assert.equal(calls.at(-1),'player/play?device_id=rotated')
+})
+
