@@ -180,6 +180,7 @@ with sync_playwright() as p:
  snap('devices-fr')
  t.get_by_text('Annuler',exact=True).click()
  t.locator('dialog').wait_for(state='hidden')
+ t.wait_for_function("!document.querySelector('main').inert")
  assert t.locator('[data-action=lock]').is_disabled()
  devices=[dict(id='speaker',type='Speaker',is_active=False)]
  tap('play')
@@ -208,6 +209,7 @@ with sync_playwright() as p:
  t.get_by_text('Où lancer la musique ?').wait_for()
  t.get_by_text('Annuler',exact=True).click()
  t.locator('dialog').wait_for(state='hidden')
+ t.wait_for_function("!document.querySelector('main').inert")
  switch_back()
  assert not t.locator('main').evaluate('el=>el.inert')
  t.locator('#lang').click()
