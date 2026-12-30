@@ -29,7 +29,7 @@ def browser(origin, code):
         login = page.goto(origin+'/')
         assert login.status == 200 and login.headers['x-groovely'] == 'login'
         page.locator('#code').wait_for()
-        for path in ['/app.js','/game.js','/Samples/0.m4a','/session']:
+        for path in ['/app.js','/game.js','/wikidata.js','/Samples/0.m4a','/session']:
             reply = c.request.get(origin+path)
             assert reply.status == 401 and 'www-authenticate' not in reply.headers
         assert c.request.post(origin+'/login', form={'code':code}).status == 403
@@ -50,6 +50,11 @@ def browser(origin, code):
         page.locator('.remember').click()
         page.locator('#enter').click()
         page.locator('[data-action=start]').wait_for()
+        date = page.evaluate('''async () => {
+            const {releaseYear} = await import('/years.js')
+            return releaseYear({name:'Billie Jean',artists:[{name:'Michael Jackson'}]})
+        }''')
+        assert date['y'] == 1982 and date['qid'] > 0
         assert page.locator('html').get_attribute('lang')=='fr'
         page.locator('[data-action=spotify]').click()
         assert not page.locator('#client').count()
@@ -117,6 +122,6 @@ try:
     docker('exec','-d',cid,'apache2-foreground')
     time.sleep(1)
     browser(origin, code)
-    print('PASS HTTPS entry, FR, rejection, remember, sound, range, session expiry and logout')
+    print('PASS HTTPS entry, FR, rejection, remember, release dates, sound, range, session expiry and logout')
 finally:
     docker('rm','-f',cid)

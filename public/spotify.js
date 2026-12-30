@@ -1,3 +1,4 @@
+import {releaseYear, titleKey, isrcKey} from './years.js'
 // Public PKCE client. No shared secret. Tokens live only for this page session.
 export const redirect = new URL('./',location.href).href
 const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','')
@@ -83,16 +84,24 @@ export async function tracks(id){
     if(e.message!=='404')throw e
     rows=await pages(base+'/tracks')
   }
-  const unique=new Map()
+  const deck=[]
+  const ids=new Set(), recordings=new Set(), songs=new Set()
   for(const row of rows){
     const a=row.item||row.track
-    if(!a?.id||!a.artists?.length||a.is_local||a.is_playable===false||!/^spotify:track:[a-zA-Z0-9]+$/.test(a.uri))continue
-    const artist=a.artists.map(x=>x.name).join(', ')
-    const key=a.external_ids?.isrc||(artist+' — '+a.name).toLowerCase()
-    if(!unique.has(key))unique.set(key,{id:a.id,name:a.name,y:Number(a.album?.release_date?.slice(0,4))||0,artist,uri:a.uri})
+    if(!a?.id||typeof a.name!=='string'||!a.name||!Array.isArray(a.artists)||!a.artists.length||a.is_local||a.is_playable===false||!/^spotify:track:[a-zA-Z0-9]+$/.test(a.uri))continue
+    if(a.artists.some(x=>typeof x?.name!=='string'||!x.name))continue
+    const artists=a.artists.map(x=>x.name)
+    const song=titleKey(artists,a.name), recording=isrcKey(a.external_ids?.isrc)
+    if(ids.has(a.id)||songs.has(song)||recordings.has(recording))continue
+    const date=await releaseYear(a)
+    if(!date)continue
+    ids.add(a.id)
+    if(song)songs.add(song)
+    if(recording)recordings.add(recording)
+    deck.push({id:a.id,name:a.name,artist:artists.join(', '),uri:a.uri,...date})
   }
-  if(unique.size<11)throw Error('short')
-  return [...unique.values()]
+  if(deck.length<11)throw Error('short')
+  return deck
 }
 export async function play(track){
   const state=await api('me/player')

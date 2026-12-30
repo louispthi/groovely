@@ -26,13 +26,14 @@ function message(e){
     expired:t('Code expired or already used. Connect again.','Code expiré ou déjà utilisé. Reconnecte-toi.'),
     exchange:t('Spotify could not complete login. Check the redirect URI in Spotify settings.','Connexion incomplète. Vérifie l’URI de redirection dans les réglages Spotify.'),
     auth:t('Please reconnect to Spotify.','Reconnecte-toi à Spotify.'),
-    short:t('Choose a playlist with 11 or more distinct playable songs.','Choisis une playlist avec au moins 11 titres différents disponibles.'),
+    short:t('Too few dated songs. Choose a playlist with at least 11 distinct, playable tracks with dates.','Pas assez de titres datés. Choisis une playlist avec au moins 11 titres différents, disponibles et datés.'),
     pause:t('Pause Spotify manually, then retry your action.','Mets Spotify en pause manuellement, puis réessaie.'),
     device:t('Start Spotify on this phone, pause it, then retry here.','Lance Spotify sur ce téléphone, mets en pause puis réessaie ici.'),
     '403':t('Check Premium, app access and playlist ownership.','Vérifie Premium, l’accès et le propriétaire de la playlist.'),
     '404':t('Check your active Spotify device or choose a playlist you own.','Vérifie ton lecteur Spotify ou choisis ta propre playlist.'),
     '429':t('Spotify is busy. Wait a moment before retrying.','Spotify est occupé. Attends avant de réessayer.'),
-    'Invalid deck':t('Check the release years.','Vérifie les années.')
+    'Invalid deck':t('Try another playlist.','Essaie une autre playlist.'),
+    catalog:t('Couldn’t load the release dates. Reload Groovely and try again.','Dates indisponibles. Recharge Groovely et réessaie.')
   }
   $('#msg').textContent=errors[e.message]||t('Action failed. Check your connection and retry.','Échec. Vérifie ta connexion et réessaie.')
 }
@@ -63,15 +64,16 @@ function clientSettings(){
 function connection(){
  if(!spotify.connected())return `<p>${t('Use your playlists and control Spotify on your active device. Playback may replace your queue.','Utilise tes playlists et contrôle Spotify sur ton appareil actif. La file peut être remplacée.')}</p>
  ${clientSettings()}`
- return `<p>${t('Choose a playlist you own. At least 11 songs.','Choisis ta propre playlist d’au moins 11 titres.')}</p>
+ return `<p>${t('Pick one of your playlists. Groovely checks the years in secret.','Choisis une de tes playlists. Groovely vérifie les années en secret.')}</p>
  <select id="list" aria-label="Playlist">${lists.map(a=>`<option value="${esc(a.id)}" ${selection===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select>
- ${lists.length?primary('load',t('Review dates','Vérifier les dates')):primary('refresh',t('Refresh','Actualiser'))}
+ ${lists.length?primary('load',t('Play solo','Jouer en solo')):primary('refresh',t('Refresh','Actualiser'))}
  ${btn('logout',t('Disconnect','Déconnexion'))}`
 }
-function review(){
- return btn('home','←')+'<h2>'+t('Original release years','Années de sortie')+'</h2><p>'+t('Check for reissues. Edits apply only to this game.','Vérifie les rééditions. Corrections pour cette partie uniquement.')+'</p>'+
- tracks.map((a,i)=>`<label class="row"><small>${label(a)}</small><input class="year" type="number" inputmode="numeric" min="1850" max="${new Date().getFullYear()}" data-year="${i}" value="${a.y||''}"></label>`).join('')+
- '<div class="sticky">'+primary('start',t('Play solo','Jouer en solo'))+'</div>'
+function preparing(){
+ return `<section class="art" role="status">
+ <img class="playing" src="icon.png" alt="">
+ <h2>${t('Preparing your mix…','Préparation du mix…')}</h2>
+ <p>${t('Finding release years without spoiling the songs.','Recherche des années de sortie sans dévoiler les titres.')}</p></section>`
 }
 function points(name,cards,cls=''){
  const n=cards.length-1
@@ -100,6 +102,13 @@ function question(){
  <div class="row center">${btn('left','←','round',!slot)}<b aria-live="polite">${range(game.bounds)}</b>${btn('right','→','round',slot===you.length)}</div>
  ${btn('lock',t('Lock it in ✓','Valider ✓'),'primary',!heard)}`
 }
+function source(track){
+ if(!live)return '<small>'+t('Fictional year','Année fictive')+'</small>'
+ const link=(url,name)=>`<a target="_blank" rel="noopener noreferrer" href="${url}">${name}</a>`
+ const spotifyLink=link('https://open.spotify.com/track/'+encodeURIComponent(track.id),'Spotify')
+ const date=track.qid?link('https://www.wikidata.org/wiki/Q'+track.qid,'Wikidata'):t('Spotify album date','Date de l’album Spotify')
+ return `<small>${spotifyLink} · ${date}</small>`
+}
 function answer(){
  const {you,cpu}=game.result, a=you.track
  const outcome={you:t('You win!','Victoire !'),cpu:t('Nova wins','Nova gagne'),tie:t('It’s a tie!','Égalité !')}
@@ -107,7 +116,7 @@ function answer(){
  const row=(name,r)=>`<div class="result"><div class="row">${name}<span class="ahead">${range(r.bounds)}</span><span class="chip">${r.hit?'+1':'+0'}</span></div>
  ${r.track!==a?'<p>'+t('Different draw','Autre titre')+' · '+r.track.y+' · '+label(r.track)+'</p>':''}</div>`
  return `<section class="answer ${you.hit?'':'miss'}"><div class="kicker">${outcomeText}</div><strong>${a.y}</strong><h2>${esc(a.name)}</h2>
- <p>${esc(a.artist)}</p>${live?'<a target="_blank" rel="noopener" href="https://open.spotify.com/track/'+encodeURIComponent(a.id)+'">Spotify ↗</a>':'<small>'+t('Fictional year','Année fictive')+'</small>'}</section>
+ <p>${esc(a.artist)}</p>${source(a)}</section>
  ${row(t('You','Toi'),you)}${row('Nova',cpu)}
  ${game.winner?primary('start',t('Rematch','Rejouer'))+btn('home',t('New game','Nouvelle partie')):primary('next',t('Next song','Titre suivant'))}`
 }
@@ -123,7 +132,7 @@ function move(n){
 function draw(){
  $('#lang').textContent=fr?'EN':'FR'
  document.documentElement.lang=fr?'fr':'en'
- main.innerHTML=screen==='home'?home():screen==='review'?review():board()
+ main.innerHTML=screen==='home'?home():screen==='preparing'?preparing():board()
  if(gated&&screen==='home')main.insertAdjacentHTML('beforeend',btn('signout',t('Sign out of Groovely','Se déconnecter de Groovely'),'signout'))
 }
 function rules(){
@@ -178,8 +187,11 @@ async function act(k){
  if(k==='refresh')await refresh()
  if(k==='logout'){spotify.disconnect();lists=[];tracks=[];selection='';client=spotify.savedId();editingId=!client}
  if(k==='load'){
-   tracks=await spotify.tracks(selection)
-   screen='review'
+   screen='preparing'
+   draw()
+   scrollTo(0,0)
+   try{tracks=await spotify.tracks(selection)}finally{screen='home'}
+   k='start'
  }
  if(k==='start'){game=new Match(live?tracks:demo,skill);screen='board';heard=false}
  if(k==='home'){screen='home';game=null}
@@ -194,7 +206,7 @@ async function act(k){
  if(k==='lock'&&heard)game.confirm()
  if(k==='next'){game.next();heard=false}
  draw()
- if(['load','start','exit','lock','next','home'].includes(k))scrollTo(0,0)
+ if(['start','exit','lock','next','home'].includes(k))scrollTo(0,0)
 }
 async function run(fn){
  if(busy)return
@@ -218,7 +230,6 @@ main.oninput=e=>{
  const el=e.target
  if(el.id==='client')client=el.value
  if(el.id==='list')selection=el.value
- if('year'in el.dataset)tracks[el.dataset.year].y=Number(el.value)
 }
 let drag
 main.onpointerdown=e=>{

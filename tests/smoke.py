@@ -26,11 +26,24 @@ with sync_playwright() as p:
  t.on('dialog',lambda d:d.accept())
  tap('exit')
  t.locator('#lang').click()
- rows=[dict(item=dict(id=str(i),uri='spotify:track:'+str(i),name='Example '+str(i),artists=[dict(name='Mock')],album=dict(release_date=str(1990+i)))) for i in range(12)]
+ # Use actual release metadata and a deliberately wrong compilation date.
+ hits=[('ABBA','Dancing Queen',1976),('Michael Jackson','Billie Jean',1982),
+       ('Queen','Bohemian Rhapsody - Remastered 2011',1975),('Jeff Buckley','Hallelujah',1994),
+       ('Leonard Cohen','Hallelujah',1984),('Eagles','Hotel California',1976),
+       ('Celine Dion','Pour que tu m’aimes encore',1995),('Rick Astley','Never Gonna Give You Up',1987),
+       ('Les Cowboys Fringants','Les étoiles filantes',2004),('Whitney Houston','I Will Always Love You',1992),
+       ('Dolly Parton','I Will Always Love You',1974)]
+ def item(i,artist,name):
+  return dict(item=dict(id=str(i),uri='spotify:track:'+str(i),name=name,artists=[dict(name=artist)],
+                        album=dict(album_type='compilation',release_date='2025')))
+ rows=[item(i,a,n) for i,(a,n,_) in enumerate(hits[:-1])]
+ rows.extend([item(15,'Unknown','Unmatched'),item(16,'Queen','Bohemian Rhapsody')])
  requests=[]
+ played=[]
  def api(route):
   url=route.request.url
   requests.append(url)
+  if '/play?' in url:played.append(route.request.post_data_json['uris'][0])
   if '/token' in url:route.fulfill(json=dict(access_token='fake',expires_in=3600))
   elif '/me/playlists' in url:route.fulfill(json=dict(items=[dict(name='My playlist',id='abc')]))
   elif '/items' in url:route.fulfill(json=dict(items=rows))
@@ -79,7 +92,23 @@ with sync_playwright() as p:
  assert t.evaluate('localStorage.getItem("clientId")') is None
  t.locator('#client').fill('b'*32)
  tap('connect')
- tap('load');tap('start');tap('play');tap('lock')
+ tap('load')
+ t.get_by_text('Too few dated songs.',exact=False).wait_for()
+ assert not t.locator('.year').count()
+ rows.append(item(10,*hits[-1][:2]))
+ snap('playlist')
+ tap('load')
+ t.locator('[data-action=play]').wait_for()
+ assert not t.locator('input[type=number]').count()
+ assert 'MYSTERY TRACK' in t.locator('main').inner_text().upper()
+ tap('play')
+ t.locator('[data-action=pause]').wait_for()
+ i=int(played[-1].split(':')[-1])
+ assert hits[i][1]+' · '+hits[i][0] not in t.locator('main').inner_text()
+ tap('lock')
+ assert t.locator('.answer strong').inner_text()==str(hits[i][2])
+ assert 'Wikidata' in t.locator('.answer').inner_text()
+ snap('dated')
  assert '/play?' in requests[-2] and '/pause?' in requests[-1]
  assert attempts==['a'*32,'a'*32,'b'*32]
  assert t.evaluate('localStorage.clientId')=='b'*32

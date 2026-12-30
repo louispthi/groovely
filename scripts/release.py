@@ -16,7 +16,7 @@ MAX_BYTES = 32 * 1024 * 1024
 ALLOWED = re.compile(r"(?:index\.html|manifest\.webmanifest|[a-zA-Z0-9_-]+\.(?:css|js|png)|Samples/[0-9]+\.m4a)")
 REQUIRED = {"index.html", "manifest.webmanifest", "style.css", "icon.png",
             "app.js", "spotify.js", "demo.js", "game.js",
-            "entry.js", "entry.css", "record.js", "type.css",
+            "entry.js", "entry.css", "record.js", "type.css", "years.js", "wikidata.js",
             *(f"Samples/{n}.m4a" for n in range(12))}
 
 
@@ -50,7 +50,9 @@ def pack(commit):
         data["index.html"] = data["index.html"].replace(marker, marker.replace(b'""', b'"'+client_id.encode()+b'"'))
     # Bust the web page's stylesheet and ES module caches together.
     for name, refs in {"index.html": ("style.css", "app.js"),
-                       "app.js": ("./spotify.js", "./game.js", "./demo.js")}.items():
+                       "app.js": ("./spotify.js", "./game.js", "./demo.js"),
+                       "spotify.js": ("./years.js",),
+                       "years.js": ("./wikidata.js",)}.items():
         for ref in refs:
             data[name] = data[name].replace(ref.encode(), (ref+"?v="+commit[:12]).encode())
     output = io.BytesIO()

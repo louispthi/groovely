@@ -1,0 +1,8 @@
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?item ?artist ?title (YEAR(?date) AS ?year) WHERE {
+ ?album wdt:P31 wd:Q482994; wdt:P577 ?date; wdt:P175 ?p; wdt:P658 ?item .
+ ?item rdfs:label ?title . FILTER(lang(?title)="en")
+ ?p rdfs:label ?artist . FILTER(lang(?artist)="en")
+}

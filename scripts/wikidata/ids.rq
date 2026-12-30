@@ -1,0 +1,7 @@
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT DISTINCT ?song ?prop ?id (YEAR(?date) AS ?year) WHERE {
+ VALUES ?prop {wdt:P2207 wdt:P1243}
+ ?song ?prop ?id; wdt:P577 ?date .
+}

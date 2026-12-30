@@ -62,8 +62,6 @@ dialog::backdrop{background:#19162688}
 .result{border-radius:18px;padding:14px;background:white;margin:8px 0;overflow-wrap:anywhere}
 .result p{margin:4px 0}
 .chip{border-radius:20px;padding:4px 9px;background:var(--accent)}
-.year{width:85px;flex:none}
-.sticky{position:sticky;bottom:0;background:var(--paper);padding-bottom:8px}
 @media(max-height:710px){header{margin-bottom:9px}.art{padding:9px;margin:8px 0}.art img{width:102px}.slots>*{min-height:82px}.primary{min-height:49px;margin-top:9px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 

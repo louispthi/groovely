@@ -1,0 +1,9 @@
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?song ?artist ?title (YEAR(?date) AS ?year) WHERE {
+ VALUES ?type {wd:Q7366 wd:Q134556 wd:Q7302866 wd:Q105543609 wd:Q6128115 wd:Q55850593 wd:Q55850643 wd:Q108352496}
+ ?song wdt:P31 ?type; wdt:P175 ?p; wdt:P577 ?date; rdfs:label ?title .
+ ?p rdfs:label ?artist .
+ FILTER (lang(?artist)="en") FILTER (lang(?title)="en")
+}
