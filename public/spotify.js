@@ -157,12 +157,11 @@ export async function tracks(id){
 // Only select an inactive device automatically when it's the sole available phone.
 const phone=d=>d.type?.toLowerCase()==='smartphone'
 const target=id=>id?'?device_id='+encodeURIComponent(id):''
-const remember=d=>({id:d.id||null,suffix:target(d.id),name:d.name||'',phone:phone(d)})
+const remember=d=>({id:d.id||null,suffix:target(d.id)})
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+// Two phones can share a display name. Ask before accepting a new ID.
 function sameDevice(known,candidate){
-  if(!known||(!known.id&&!known.name))return true
-  if(known.id&&candidate.id===known.id)return true
-  return Boolean(candidate.is_active&&known.phone&&phone(candidate)&&known.name&&candidate.name===known.name)
+  return !known || Boolean(known.id && candidate.id===known.id)
 }
 async function available(){
   const devices=(await api('me/player/devices'))?.devices?.filter(Boolean)||[]
@@ -297,10 +296,10 @@ export async function pause(){
   if(device===undefined)return
   try{await api('me/player/pause'+device.suffix,null)}
   catch(e){
-    if(e.message==='404')return
-    if(e.message==='403'&&e.reason!=='PREMIUM_REQUIRED'){
-      const state=await api('me/player').catch(()=>({is_playing:true}))
-      if(!state?.is_playing)return
+    if(e.message==='404'||(e.message==='403'&&e.reason!=='PREMIUM_REQUIRED')){
+      // A failed pause can mean an idle player or a stale target.
+      const state=await api('me/player')
+      if(state===null||state?.is_playing===false)return
     }
     throw e
   }

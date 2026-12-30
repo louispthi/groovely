@@ -58,7 +58,7 @@ test('expired cached target rediscovers the new phone and pauses on the right de
   replies=[list(active),204,204,404,list({...active,id:'new&phone'}),204,204]
   await player.play(track)
   await player.pause()
-  await player.play(track)
+  await player.play(track,options=>options[0])
   await player.pause()
   assert.deepEqual(calls,[discover,start,pause,start,discover,'player/play?device_id=new%26phone','player/pause?device_id=new%26phone'])
 })
@@ -238,6 +238,7 @@ test('changing playlists in the same session keeps the confirmed device across a
     204,
     // Phone already went idle while pausing before another playlist switch:
     spotifyError(404,'Player command failed: No active device found','NO_ACTIVE_DEVICE'),
+    204, // No active playback after the failed pause.
     makeItems('third'),
     204
   ]
@@ -272,7 +273,9 @@ test('genuine device loss mid-game never silently switches to another device and
     list(),204,list(),204,
     // Retry while another inactive iPhone with the same generic name is listed: must ask, never silently switch.
     list(otherPhone),
-    // User wakes their own iPhone (even if Connect rotated its device_id):
+    // A different active iPhone may have the same display name.
+    list({...otherPhone,is_active:true}),
+    // The user can confirm a phone whose Connect ID changed.
     list({...myIPhone,id:'rotated',is_active:true}),
     204
   ]
@@ -293,8 +296,23 @@ test('genuine device loss mid-game never silently switches to another device and
   assert.equal(prompted,1)
   assert.equal(player.playerReady(),false)
 
-  assert.equal(await player.play(track,()=>{throw Error('unexpected picker')}),true)
+  assert.equal(await player.play(track,options=>{
+    assert.equal(options[0].id,'drawer')
+    return null
+  }),false)
+  assert.equal(calls.at(-1),discover)
+  assert.equal(await player.play(track,options=>options[0]),true)
   assert.equal(player.playerReady(),true)
   assert.equal(calls.at(-1),'player/play?device_id=rotated')
 })
 
+test('a failed pause needs confirmation that playback stopped before advancing',async()=>{
+  replies=[list(active),204,404,{is_playing:true,device:active},403,500,404,{}]
+  await player.preparePlayer()
+  await player.play(track)
+  await assert.rejects(player.pause(),{message:'404'})
+  await assert.rejects(player.pause(),{message:'500'})
+  await assert.rejects(player.pause(),{message:'404'})
+  assert.equal(player.playerReady(),true)
+  assert.deepEqual(calls,[discover,start,pause,'player',pause,'player',pause,'player'])
+})
