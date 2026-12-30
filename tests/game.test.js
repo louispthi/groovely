@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {demo} from '../public/demo.js'
 import {Match} from '../public/game.js'
 
+const deck=Array.from({length:12},(_,i)=>({id:String(i),y:1970+4*i}))
+
 test('shared first card, skips, ties and double submission',()=>{
- const m=new Match(demo.map(a=>({...a,y:1990})),1)
+ const m=new Match(deck.map(a=>({...a,y:1990})),1)
  assert.equal(m.you[0],m.cpu[0])
  const before=m.track
  m.skip()
@@ -20,7 +21,7 @@ test('shared first card, skips, ties and double submission',()=>{
 })
 test('wins, losses, no duplicated cards, both timelines sorted at all difficulties',()=>{
  for(let i=0;i<300;i++){
-   const m=new Match(demo.slice(0,11+i%2),i%3)
+   const m=new Match(deck.slice(0,11+i%2),i%3)
    while(!m.winner){
      assert(m.round<300)
      const {track,botTrack,prediction}=m
@@ -39,6 +40,6 @@ test('wins, losses, no duplicated cards, both timelines sorted at all difficulti
  }
 })
 test('reject invalid years and undersized decks',()=>{
- assert.throws(()=>new Match(demo.slice(0,10),1))
- assert.throws(()=>new Match([{...demo[0],y:0},...demo.slice(1)],2))
+ assert.throws(()=>new Match(deck.slice(0,10),1))
+ assert.throws(()=>new Match([{...deck[0],y:0},...deck.slice(1)],2))
 })

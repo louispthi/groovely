@@ -12,20 +12,10 @@ with sync_playwright() as p:
  def snap(name):
   if os.environ.get('SHOTS'):t.screenshot(path=os.environ['SHOTS']+'/'+name+'.png',full_page=True)
  snap('home')
- tap('level0');tap('start')
- snap('guess')
- assert t.locator('[data-action=lock]').is_disabled()
- tap('play');t.wait_for_selector('.playing');t.wait_for_timeout(500)
- t.mouse.move(145,200);t.mouse.down();t.mouse.move(265,200,steps=6);t.mouse.up()
- assert t.locator('main').inner_text().find('After ')>=0
- tap('lock');snap('reveal')
- tap('next');t.locator('#lang').click()
- assert 'TITRE MYSTÈRE' in t.locator('main').inner_text().upper()
- t.set_viewport_size({'width':320,'height':568})
- assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+ assert 'Time Warp' not in t.locator('main').inner_text()
+ assert t.locator('[data-action=connect]').is_visible()
+ tap('level0')
  t.on('dialog',lambda d:d.accept())
- tap('exit')
- t.locator('#lang').click()
  # Use actual release metadata and a deliberately wrong compilation date.
  hits=[('ABBA','Dancing Queen',1976),('Michael Jackson','Billie Jean',1982),
        ('Queen','Bohemian Rhapsody - Remastered 2011',1975),('Jeff Buckley','Hallelujah',1994),
@@ -76,7 +66,7 @@ with sync_playwright() as p:
  assert t.evaluate('localStorage.clientId')=='a'*32
  assert not t.locator('#client').count()
  t.reload()
- tap('spotify')
+ t.locator('[data-action=connect]').wait_for()
  assert not t.locator('#client').count()
  snap('remembered')
  tap('connect')
@@ -104,8 +94,12 @@ with sync_playwright() as p:
  t.locator('[data-action=play]').wait_for()
  assert not t.locator('input[type=number]').count()
  assert 'MYSTERY TRACK' in t.locator('main').inner_text().upper()
+ assert t.locator('[data-action=lock]').is_disabled()
+ snap('guess')
  tap('play')
  t.locator('[data-action=pause]').wait_for()
+ t.mouse.move(145,200);t.mouse.down();t.mouse.move(265,200,steps=6);t.mouse.up()
+ assert 'After ' in t.locator('main').inner_text()
  i=int(played[-1].split(':')[-1])
  assert hits[i][1]+' · '+hits[i][0] not in t.locator('main').inner_text()
  tap('lock')
@@ -122,6 +116,15 @@ with sync_playwright() as p:
    tap('play')
   tap('lock')
   t.locator('.answer').wait_for()
+ tap('next');t.locator('#lang').click()
+ assert 'TITRE MYSTÈRE' in t.locator('main').inner_text().upper()
+ t.set_viewport_size({'width':320,'height':568})
+ assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+ tap('exit')
+ t.locator('[data-action=load]').wait_for()
+ assert 'Time Warp' not in t.locator('main').inner_text()
+ assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+ snap('connected-fr')
  assert len(played)==4 and played[1]==played[2]
  assert sum(url.endswith('/me/player') for url in requests)==1
  assert sum(url.endswith('/play?device_id=test') for url in requests)==4
@@ -130,5 +133,5 @@ with sync_playwright() as p:
  assert t.evaluate('localStorage.clientId')=='b'*32
  assert 'fake' not in t.evaluate('JSON.stringify([localStorage,sessionStorage])')
  assert not errors,errors
- print('PASS local playback UI, drag, reveal, resize, French, exit, saved Client ID, mocked Spotify login and multi-turn remote')
+ print('PASS Spotify-only UI, drag, reveal, resize, French, exit, saved Client ID, mocked Spotify login and multi-turn remote')
  b.close()

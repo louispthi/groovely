@@ -25,10 +25,6 @@ p{color:#554f60;margin:10px 0}
 .tabs{background:#1916260c;border-radius:20px;padding:5px;gap:4px}
 .tabs button{flex:1;background:none;font-size:15px;padding:8px 5px}
 .tabs [aria-pressed=true]{background:var(--sun);box-shadow:0 2px 4px #19162612}
-.mix button{flex:1;border-radius:20px;padding:12px 4px;font-size:15px}
-.mix button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
-.mix em{font-style:normal;font-size:22px;background:var(--accent);border-radius:50%;display:block;width:34px;height:34px;margin:0 auto 5px;color:var(--ink)}
-.mix button+button em{background:var(--mint)}
 details{margin-top:13px;padding:12px 14px;background:white;border-radius:18px}
 summary{cursor:pointer}
 a{color:inherit}

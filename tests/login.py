@@ -29,7 +29,7 @@ def browser(origin, code):
         login = page.goto(origin+'/')
         assert login.status == 200 and login.headers['x-groovely'] == 'login'
         page.locator('#code').wait_for()
-        for path in ['/app.js','/game.js','/wikidata.js','/Samples/0.m4a','/session']:
+        for path in ['/app.js','/game.js','/wikidata.js','/spotify.js','/session']:
             reply = c.request.get(origin+path)
             assert reply.status == 401 and 'www-authenticate' not in reply.headers
         assert c.request.post(origin+'/login', form={'code':code}).status == 403
@@ -49,14 +49,13 @@ def browser(origin, code):
         page.locator('#code').fill(code)
         page.locator('.remember').click()
         page.locator('#enter').click()
-        page.locator('[data-action=start]').wait_for()
+        page.locator('[data-action=connect]').wait_for()
         date = page.evaluate('''async () => {
             const {releaseYear} = await import('/years.js')
             return releaseYear({name:'Billie Jean',artists:[{name:'Michael Jackson'}]})
         }''')
         assert date['y'] == 1982 and date['qid'] > 0
         assert page.locator('html').get_attribute('lang')=='fr'
-        page.locator('[data-action=spotify]').click()
         assert not page.locator('#client').count()
         page.get_by_text('Réglages Spotify').click()
         assert page.locator('#client').input_value()=='c'*32
@@ -66,12 +65,10 @@ def browser(origin, code):
         assert abs(cookie['expires'] - time.time() - 90*86400)<120
         assert code not in page.evaluate('JSON.stringify([localStorage, sessionStorage])')
         page.reload()
-        page.locator('[data-action=start]').click()
-        page.locator('[data-action=play]').click()
-        page.locator('.playing').wait_for()
-        sample=c.request.get(origin+'/Samples/0.m4a',headers={'Range':'bytes=0-1'})
-        assert sample.status==206 and len(sample.body())==2
-        page.goto(origin+'/')
+        page.locator('[data-action=connect]').wait_for()
+        assert 'Time Warp' not in page.locator('main').inner_text()
+        for path in ['/demo.js','/Samples/0.m4a']:
+            assert c.request.get(origin+path).status == 404
         page.locator('.signout').click()
         page.locator('#code').wait_for()
         assert not c.cookies()
@@ -122,6 +119,6 @@ try:
     docker('exec','-d',cid,'apache2-foreground')
     time.sleep(1)
     browser(origin, code)
-    print('PASS HTTPS entry, FR, rejection, remember, release dates, sound, range, session expiry and logout')
+    print('PASS HTTPS entry, FR, rejection, remember, release dates, Spotify-only home, session expiry and logout')
 finally:
     docker('rm','-f',cid)

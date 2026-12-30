@@ -26,7 +26,7 @@ jobs:
           npm test
           python3 tests/install.py
           python3 tests/deploy.py
-      - name: Check mobile layout, audio and simulated Spotify login
+      - name: Check mobile layout and simulated Spotify playback
         run: |
           python3 -m venv "$RUNNER_TEMP/web"
           source "$RUNNER_TEMP/web/bin/activate"

@@ -70,6 +70,16 @@ exec python3 -I "$HOME/.groovely-deploy/receive.py" receive''')
                            input=self.package,env=dict(self.env,SSH_ORIGINAL_COMMAND='other'),capture_output=True)
         self.assertNotEqual(bad.returncode,0)
 
+    def test_retired_assets(self):
+        with zipfile.ZipFile(io.BytesIO(self.package)) as archive:
+            self.assertTrue(release.RETIRED.isdisjoint(archive.namelist()))
+        with zipfile.ZipFile(io.BytesIO(release.pack(self.sha, update=True))) as archive:
+            for name in release.RETIRED:
+                self.assertEqual(archive.read(name), b'')
+        self.assertEqual(self.publish().returncode, 0)
+        for name in release.RETIRED:
+            self.assertFalse((self.site / name).exists())
+
     def test_update(self):
         (self.site/'app.js').write_text('old')
         (self.site/'local.txt').write_text('preserve')
@@ -94,7 +104,7 @@ exec python3 -I "$HOME/.groovely-deploy/receive.py" receive''')
 name=${path#https://groovely.louispthibault.ca/}
 if grep -q 'Require valid-user' "$HOME/groovely/.htaccess"; then echo -n 401
 elif [[ -z "$name" ]]; then printf "X-Groovely: login\\n200"
-elif [[ "$name" == app.js || "$name" == Samples/* ]]; then echo -n 401
+elif [[ "$name" == app.js || "$name" == spotify.js ]]; then echo -n 401
 else cat "$HOME/.groovely-deploy/game/$name"; fi''')
         self.state=self.home/'.groovely-deploy'
         self.state.chmod(0o700)

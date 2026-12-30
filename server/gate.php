@@ -18,33 +18,8 @@ function finish(int $status): void {
 function sendAsset(string $file, string $mime): void {
     if (!is_file($file) || is_link($file)) finish(404);
     header('Content-Type: ' . $mime);
-    $size = filesize($file);
-    $start = 0;
-    $end = $size - 1;
-    if ($mime === 'audio/mp4') {
-        // Safari probes the first bytes, then requests the rest.
-        header('Accept-Ranges: bytes');
-        if (isset($_SERVER['HTTP_RANGE'])) {
-            $range = $_SERVER['HTTP_RANGE'];
-            if (!preg_match('/^bytes=(\d*)-(\d*)$/D', $range, $m) || ($m[1] === '' && $m[2] === '')) {
-                finish(416);
-            }
-            if ($m[1] === '') $start = max(0, $size - (int)$m[2]);
-            else {
-                $start = (int)$m[1];
-                if ($m[2] !== '') $end = min($end, (int)$m[2]);
-            }
-            if ($start > $end) {
-                header("Content-Range: bytes */$size");
-                finish(416);
-            }
-            header("Content-Range: bytes $start-$end/$size");
-            http_response_code(206);
-        }
-    }
-    $length = $end - $start + 1;
-    header('Content-Length: ' . $length);
-    if ($_SERVER['REQUEST_METHOD'] !== 'HEAD') echo file_get_contents($file, false, null, $start, $length);
+    header('Content-Length: ' . filesize($file));
+    if ($_SERVER['REQUEST_METHOD'] !== 'HEAD') readfile($file);
     exit;
 }
 
@@ -122,6 +97,6 @@ if ($path === '/' || $path === '/index.html') {
 }
 $public = ['/entry.js','/entry.css','/record.js','/type.css','/icon.png','/manifest.webmanifest'];
 if (!$valid && !in_array($path, $public, true)) finish(401);
-if (!preg_match('~^/(?:[a-zA-Z0-9_-]+\.(?:css|js|png)|manifest\.webmanifest|Samples/[0-9]+\.m4a)$~D', $path)) finish(404);
-$types = ['css'=>'text/css', 'js'=>'text/javascript', 'png'=>'image/png', 'webmanifest'=>'application/manifest+json', 'm4a'=>'audio/mp4'];
+if (!preg_match('~^/(?:[a-zA-Z0-9_-]+\.(?:css|js|png)|manifest\.webmanifest)$~D', $path)) finish(404);
+$types = ['css'=>'text/css', 'js'=>'text/javascript', 'png'=>'image/png', 'webmanifest'=>'application/manifest+json'];
 sendAsset($game . $path, $types[pathinfo($path, PATHINFO_EXTENSION)]);

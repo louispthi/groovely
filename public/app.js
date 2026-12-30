@@ -1,9 +1,8 @@
 import {Match} from './game.js'
-import {demo} from './demo.js'
 import * as spotify from './spotify.js'
 
 const $=s=>document.querySelector(s)
-const main=$('main'), audio=new Audio(), dialog=$('dialog')
+const main=$('main'), dialog=$('dialog')
 let fr=(localStorage.lang||navigator.language).startsWith('fr')
 const gated=document.documentElement.hasAttribute('data-private')
 if(gated)window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
@@ -14,7 +13,7 @@ const tab=(action,label,on)=>`<button data-action="${action}" aria-pressed="${on
 const primary=(k,s)=>btn(k,s+'<span>→</span>','primary')
 const label=a=>esc(a.name)+' · '+esc(a.artist)
 let screen='home', game, tracks=[], lists=[], selection='', playing=false, busy=false, heard=false
-let client=spotify.savedId(), editingId=!client, live=false
+let client=spotify.savedId(), editingId=!client
 let skill=Number(localStorage.skill??1)
 function message(e){
   const errors={
@@ -45,9 +44,7 @@ function home(){
  <h2>${t('You vs. Nova','Toi contre Nova')}</h2>
  <div class="row tabs">${levels.map((l,i)=>tab('level'+i,l,skill===i)).join('')}</div>
  <p>${t('Beat the computer to 10 correct placements.','Place 10 titres avant ton adversaire virtuel.')}</p>
- <h2>${t('Pick a mix','Choisis un mix')}</h2>
- <div class="row mix">${tab('demo','<em>♫</em>Time Warp',!live)}${tab('spotify','<em>≋</em>Spotify Premium',live)}</div>
- ${live?connection():`<p>${t('Guess the era of 12 original clips. Artists and years are fictional.','Devine l’époque de 12 extraits originaux. Artistes et dates fictifs.')}</p>${primary('start',t('Play solo','Jouer en solo'))}`}`
+ ${connection()}`
 }
 function clientSettings(){
  const saved=spotify.savedId()
@@ -64,12 +61,13 @@ function clientSettings(){
  </div>`
 }
 function connection(){
- if(!spotify.connected())return `<p>${t('Use your playlists and control Spotify on your active device. Playback may replace your queue.','Utilise tes playlists et contrôle Spotify sur ton appareil actif. La file peut être remplacée.')}</p>
+ if(!spotify.connected())return `<h2>Spotify Premium</h2><p>${t('Use your playlists and control Spotify on your active device. Playback may replace your queue.','Utilise tes playlists et contrôle Spotify sur ton appareil actif. La file peut être remplacée.')}</p>
  ${clientSettings()}`
- return `<p>${t('Pick one of your playlists. Groovely checks the years in secret.','Choisis une de tes playlists. Groovely vérifie les années en secret.')}</p>
+ return `<h2>${t('Your playlist','Ta playlist')}</h2>
+ <p>${t('Pick a playlist with at least 11 songs. Groovely looks up the years for you.','Choisis une playlist d’au moins 11 titres. Groovely trouve les années de sortie pour toi.')}</p>
  <select id="list" aria-label="Playlist">${lists.map(a=>`<option value="${esc(a.id)}" ${selection===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select>
  ${lists.length?primary('load',t('Play solo','Jouer en solo')):primary('refresh',t('Refresh','Actualiser'))}
- ${btn('logout',t('Disconnect','Déconnexion'))}`
+ ${btn('logout',t('Disconnect Spotify','Déconnecter Spotify'),'id-link')}`
 }
 function preparing(){
  return `<section class="art" role="status">
@@ -105,7 +103,6 @@ function question(){
  ${btn('lock',t('Lock it in ✓','Valider ✓'),'primary',!heard)}`
 }
 function source(track){
- if(!live)return '<small>'+t('Fictional year','Année fictive')+'</small>'
  const link=(url,name)=>`<a target="_blank" rel="noopener noreferrer" href="${url}">${name}</a>`
  const spotifyLink=link('https://open.spotify.com/track/'+encodeURIComponent(track.id),'Spotify')
  const date=track.qid?link('https://www.wikidata.org/wiki/Q'+track.qid,'Wikidata'):t('Spotify album date','Date de l’album Spotify')
@@ -146,22 +143,19 @@ function rules(){
  dialog.showModal()
 }
 async function play(){
- if(live)await spotify.play(game.track)
- else{audio.src='Samples/'+game.track.id+'.m4a';await audio.play()}
+ await spotify.play(game.track)
  heard=playing=true
 }
 async function stop(){
- if(playing&&live){
+ if(playing){
    try{await spotify.pause()}catch(e){
      playing=false
      draw()
      throw Error('pause')
    }
  }
- audio.pause()
  playing=false
 }
-audio.onended=()=>{playing=false;if(screen==='board')draw()}
 async function refresh(){lists=await spotify.playlists();selection=lists[0]?.id||''}
 async function act(k){
  if(k==='signout'&&gated){
@@ -172,7 +166,6 @@ async function act(k){
    location.replace('/')
    return
  }
- if(k==='demo'||k==='spotify')live=k==='spotify'
  if(k.startsWith('level')){skill=Number(k.at(-1));localStorage.skill=skill}
  if(k==='editId'){
    editingId=true
@@ -195,7 +188,7 @@ async function act(k){
    try{tracks=await spotify.tracks(selection)}finally{screen='home'}
    k='start'
  }
- if(k==='start'){game=new Match(live?tracks:demo,skill);screen='board';heard=false}
+ if(k==='start'){game=new Match(tracks,skill);screen='board';heard=false}
  if(k==='home'){spotify.resetPlayer();screen='home';game=null}
  if(k==='exit'){
    if(!confirm(t('End this game?','Quitter la partie ?')))return
@@ -253,7 +246,6 @@ main.onpointerup=e=>{
 }
 main.onpointercancel=()=>{if(drag)drag.el.style.transform='';drag=null}
 run(async()=>{
- if(/[?&](code|error)=/.test(location.search))live=true
- if(await spotify.callback()){live=true;await refresh()}
+ if(await spotify.callback())await refresh()
  draw()
 })

@@ -9,7 +9,7 @@ credentials="$HOME/.groovely-passwd"
 die(){ printf 'Stopped: %s\n' "$*" >&2; exit 1; }
 for bin in openssl curl cp chmod; do command -v "$bin" >/dev/null || die "$bin is required."; done
 [[ -d $root && ! -L $root ]] || die "Create the independent subdomain with document root groovely first."
-[[ -f $source_dir/index.html && -f $source_dir/Samples/11.m4a ]] || die 'Extract the entire release in your home folder.'
+[[ -f $source_dir/index.html && -f $source_dir/spotify.js ]] || die 'Extract the entire release in your home folder.'
 [[ ! -e $credentials && ! -L $credentials ]] || die 'Password file already exists. No changes made.'
 shopt -s nullglob dotglob
 for file in "$root"/*; do
@@ -76,14 +76,12 @@ fi
 ready=1
 printf 'Private access verified. Save this login now.\nUsername: groovely\nPassword: %s\n' "$password"
 # Copy only the static assets, with index.html last.
-mkdir "$root/Samples"
-chmod 755 "$root/Samples"
-for file in "$source_dir"/Samples/*.m4a "$source_dir"/*.js "$source_dir"/{style.css,entry.css,type.css,icon.png,manifest.webmanifest,index.html}; do
+for file in "$source_dir"/*.js "$source_dir"/{style.css,entry.css,type.css,icon.png,manifest.webmanifest,index.html}; do
   dest="$root/${file#"$source_dir"/}"
   cp "$file" "$dest"
   chmod 644 "$dest"
 done
-for path in '' app.js Samples/0.m4a; do check_private "$path"; done
+for path in '' app.js spotify.js; do check_private "$path"; done
 response=$(fetch_private '') || die 'Could not reach the protected homepage over HTTPS.'
 expected=$(cat "$source_dir/index.html" && printf '\n200')
 [[ $response == "$expected" ]] || die 'Check the deployed index page.'

@@ -13,11 +13,13 @@ import zipfile
 
 SITE = "https://groovely.louispthibault.ca"
 MAX_BYTES = 32 * 1024 * 1024
-ALLOWED = re.compile(r"(?:index\.html|manifest\.webmanifest|[a-zA-Z0-9_-]+\.(?:css|js|png)|Samples/[0-9]+\.m4a)")
+ALLOWED = re.compile(r"(?:index\.html|manifest\.webmanifest|[a-zA-Z0-9_-]+\.(?:css|js|png))")
 REQUIRED = {"index.html", "manifest.webmanifest", "style.css", "icon.png",
-            "app.js", "spotify.js", "demo.js", "game.js",
-            "entry.js", "entry.css", "record.js", "type.css", "years.js", "wikidata.js",
-            *(f"Samples/{n}.m4a" for n in range(12))}
+            "app.js", "spotify.js", "game.js",
+            "entry.js", "entry.css", "record.js", "type.css", "years.js", "wikidata.js"}
+# Installed receivers validate the original filenames and cannot delete files.
+# Send zero bytes for retired assets only on the wire. Fresh installs omit them.
+RETIRED = {"demo.js", *(f"Samples/{n}.m4a" for n in range(12))}
 
 
 def require(ok, reason):
@@ -28,10 +30,10 @@ def require(ok, reason):
 def validate(names):
     require(REQUIRED <= set(names), "Incomplete site")
     require(len(names) == len(set(names)) <= 256, "Duplicate or excessive files")
-    require(all(ALLOWED.fullmatch(n) for n in names), "Unexpected site file")
+    require(all(ALLOWED.fullmatch(n) and n not in RETIRED for n in names), "Unexpected site file")
 
 
-def pack(commit):
+def pack(commit, *, update=False):
     require(re.fullmatch(r"[0-9a-f]{40}", commit), "Expected full commit SHA")
     paths = subprocess.check_output(["git", "ls-files", "-z", "--", "public"])
     names = [p.decode().removeprefix("public/") for p in paths.split(b'\0') if p]
@@ -50,11 +52,13 @@ def pack(commit):
         data["index.html"] = data["index.html"].replace(marker, marker.replace(b'""', b'"'+client_id.encode()+b'"'))
     # Bust the web page's stylesheet and ES module caches together.
     for name, refs in {"index.html": ("style.css", "app.js"),
-                       "app.js": ("./spotify.js", "./game.js", "./demo.js"),
+                       "app.js": ("./spotify.js", "./game.js"),
                        "spotify.js": ("./years.js",),
                        "years.js": ("./wikidata.js",)}.items():
         for ref in refs:
             data[name] = data[name].replace(ref.encode(), (ref+"?v="+commit[:12]).encode())
+    if update:
+        data.update(dict.fromkeys(sorted(RETIRED), b''))
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w") as archive:
         for name, content in data.items():
@@ -64,7 +68,7 @@ def pack(commit):
 
 
 def private_site(gated=False):
-    for path in ("/", "/app.js", "/Samples/0.m4a"):
+    for path in ("/", "/app.js", "/spotify.js"):
         args = ["curl", "-q", "-sS", "--max-time", "15", "-o", "/dev/null", "-w", "%{http_code}"]
         if gated:
             args += ["-D", "-"]
@@ -115,18 +119,22 @@ def receive(home, stream):
     raw = stream.read(MAX_BYTES+1)
     require(len(raw) <= MAX_BYTES, "Upload too large")
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
-        validate(z.namelist())
+        names = z.namelist()
+        require(len(names) == len(set(names)), "Duplicate files")
+        validate([name for name in names if name not in RETIRED])
         for info in z.infolist():
             mode = stat.S_IFMT(info.external_attr >> 16)
             require(mode in (0, stat.S_IFREG) and info.compress_type == zipfile.ZIP_STORED,
                     "Expected uncompressed regular files")
-        files = {name:z.read(name) for name in z.namelist()}
+            if info.filename in RETIRED:
+                require(info.file_size == 0, "Retired asset must be empty")
+        files = {name:z.read(name) for name in names if name not in RETIRED}
     with (state / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         web = home / "groovely"
         gated = (state / "game").exists()
         root = state / "game" if gated else web
-        require(all(d.is_dir() and not d.is_symlink() for d in (web, root, root / "Samples")),
+        require(all(d.is_dir() and not d.is_symlink() for d in (web, root)),
                 "Install Groovely first. Symlink directories not supported")
         auth = web / ".htaccess"
         require(auth.is_file() and not auth.is_symlink() and (home / ".groovely-passwd").is_file(),
@@ -147,7 +155,7 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["receive"]:
         require(os.environ.get("SSH_ORIGINAL_COMMAND") == "groovely-update", "Unsupported command")
         receive(Path.home(), sys.stdin.buffer)
-    elif len(sys.argv) == 3 and sys.argv[1] == "pack":
-        sys.stdout.buffer.write(pack(sys.argv[2]))
+    elif len(sys.argv) == 3 and sys.argv[1] in ("pack", "pack-update"):
+        sys.stdout.buffer.write(pack(sys.argv[2], update=sys.argv[1] == 'pack-update'))
     else:
         raise SystemExit("Use pack COMMIT or receive")

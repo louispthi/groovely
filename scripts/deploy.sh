@@ -13,7 +13,7 @@ printf '%s\n' "$PH_DEPLOY_KEY" | tr -d '\r' > "$tmp/id"
 unset PH_DEPLOY_KEY
 host=node5-ca.n0c.com
 echo '[node5-ca.n0c.com]:5022 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHCMDxRK58bBB3i1Dc4zHuHg4NVKQWMgT/0eQzHvcWts' > "$tmp/hosts"
-python3 scripts/release.py pack "$GITHUB_SHA" > "$tmp/site.zip"
+python3 scripts/release.py pack-update "$GITHUB_SHA" > "$tmp/site.zip"
 current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
 if [[ "$current" != "$GITHUB_SHA" || "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
   echo '::error::Only the newest main commit can publish.'
