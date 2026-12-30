@@ -19,7 +19,9 @@ function closeSession(){
 async function verifySession(){
  if(!gated||ended||Date.now()-verified<60000)return
  if(!sessionCheck)sessionCheck=(async()=>{
-   const res=await fetch('/session',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout?.(8000)})
+   let res
+   try{res=await fetch('/session',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout?.(8000)})}
+   catch{res=await fetch('/session',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout?.(8000)})}
    if(res.status===401)return closeSession()
    if(res.status!==204)throw Error('offline')
    verified=Date.now()
@@ -87,7 +89,7 @@ function message(e){
 // tab switches, a different turn, and later visits must never start music.
 let wake
 $('#msg').addEventListener('click',e=>{
- if(e.target.id==='wake'&&!busy)wake={track:game.track,expires:Date.now()+90000}
+ if(e.target.id==='wake'&&!busy&&game&&!game.result)wake={track:game.track,expires:Date.now()+90000}
 })
 document.addEventListener('visibilitychange',()=>{
  // Returning during setup checks the device only. No song starts here.
@@ -259,7 +261,7 @@ async function stop(){
  }
  playing=false
 }
-async function refresh(){lists=await spotify.playlists();selection=lists[0]?.id||''}
+async function refresh(){lists=await spotify.playlists();if(!lists.some(a=>a.id===selection))selection=lists[0]?.id||''}
 async function checkPlayer(){
  checking=true
  draw()
@@ -293,6 +295,7 @@ async function act(k){
  if(k==='connect')return spotify.authorize(client.trim())
  if(k==='refresh')await refresh()
  if(k==='logout'){spotify.disconnect();lists=[];tracks=[];selection='';client=spotify.savedId();editingId=!client}
+ if(k==='load'&&$('#list'))selection=$('#list').value
  if((k==='load'||k==='start')&&!spotify.playerReady()){
    screen='home'
    return checkPlayer()
@@ -345,7 +348,7 @@ main.onclick=e=>{
 $('#lang').onclick=()=>{if(!busy&&!ended){fr=!fr;localStorage.lang=fr?'fr':'en';draw()}}
 $('#help').onclick=()=>{if(!busy)rules()}
 main.addEventListener('click',e=>{if(e.target.id==='uri')e.target.select()})
-main.oninput=e=>{
+main.onchange=main.oninput=e=>{
  const el=e.target
  if(el.id==='client')client=el.value
  if(el.id==='list')selection=el.value

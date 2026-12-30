@@ -3,9 +3,9 @@ import {releaseYear, titleKey, isrcKey} from './years.js'
 export const redirect = new URL('./',location.href).href
 const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','')
 const nonce = () => encode(crypto.getRandomValues(new Uint8Array(48)))
-let client, access, refresh, expires, device
+let client, access, refresh, expires, device, confirmed
 let session=0
-export function disconnect(){session++;client=access=refresh=expires=device=undefined}
+export function disconnect(){session++;client=access=refresh=expires=device=confirmed=undefined}
 export function connected(){return !!access}
 
 // This identifies the Spotify app, independently of any signed-in account.
@@ -80,12 +80,21 @@ export async function callback(){
 async function api(path,body,retry=true) {
   if(!access)throw Error('auth')
   if(Date.now()>=expires&&refresh)await exchange({grant_type:'refresh_token',refresh_token:refresh})
+  const hasJson=body!==undefined&&body!==null
   const result=await request('https://api.spotify.com/v1/'+path,{
-    headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},
-    ...(body===undefined?{}:{method:'PUT',body:body===null?undefined:JSON.stringify(body)})
+    headers:{Authorization:'Bearer '+access,...(hasJson?{'Content-Type':'application/json'}:{})},
+    ...(body===undefined?{}:{method:'PUT',body:hasJson?JSON.stringify(body):undefined})
   },async res=>{
     if(res.status===401)return {unauthorized:true}
-    if(!res.ok)throw Error(String(res.status))
+    if(!res.ok){
+      const detail=(await res.json().catch(()=>null))?.error
+      const err=Error(String(res.status))
+      if(detail&&typeof detail==='object'){
+        err.reason=detail.reason
+        err.detail=detail.message
+      }
+      throw err
+    }
     return {data:res.status===204||body!==undefined?null:await res.json()}
   })
   if(!result.unauthorized)return result.data
@@ -148,7 +157,12 @@ export async function tracks(id){
 // Only select an inactive device automatically when it's the sole available phone.
 const phone=d=>d.type?.toLowerCase()==='smartphone'
 const target=id=>id?'?device_id='+encodeURIComponent(id):''
+const remember=d=>({id:d.id||null,suffix:target(d.id)})
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+// Two phones can share a display name. Ask before accepting a new ID.
+function sameDevice(known,candidate){
+  return !known || Boolean(known.id && candidate.id===known.id)
+}
 async function available(){
   const devices=(await api('me/player/devices'))?.devices?.filter(Boolean)||[]
   const options=devices.filter(d=>!d.is_restricted&&(d.is_active||(phone(d)&&d.id)))
@@ -156,13 +170,16 @@ async function available(){
   if(options.length)return {options,active}
   if(active?.is_restricted||devices.some(d=>phone(d)&&d.is_restricted))throw Error('restricted')
   // An unrelated idle speaker can be listed even when the current phone is omitted.
-  const current=(await api('me/player'))?.device
+  const state=await api('me/player')
+  const current=state?.device
   if(current?.is_restricted)throw Error('restricted')
   if(!current)return {options,empty:!devices.length}
-  const player={...current,is_active:true}
-  return {options:[player],active:player}
+  const isActive=Boolean(state.is_playing||current.is_active!==false)
+  if(!isActive&&(!phone(current)||!current.id))return {options,empty:!devices.length}
+  const player={...current,is_active:isActive}
+  return {options:[player],...(isActive?{active:player}:{})}
 }
-async function discover(choose,setup=false){
+async function discover(choose,setup=false,prior=undefined){
   let result=await available()
   if(!result.options.length){
     // Connect sometimes registers a phone just after switching back to Safari.
@@ -172,18 +189,21 @@ async function discover(choose,setup=false){
   const {options,active,empty}=result
   if(!options.length){
     if(setup)return null
-    if(empty)return '' // Last resort: ask Spotify to use its active player.
+    if(empty&&!confirmed?.id&&!prior)return {player:remember({}),transferred:false} // Last resort: ask Spotify to use its active player.
     throw Error('noPhone')
   }
-  const only=options.length===1&&options[0]
-  const automatic=only&&(!only.type||phone(only))&&(!active||active===only)
-  const selected=automatic?only:await choose(options)
+  const matching=prior?.id&&(!active||active.id===prior.id)?options.find(d=>d.id===prior.id):null
+  const only=options.length===1?options[0]:null
+  const automatic=matching||(only&&(!only.type||phone(only))&&(!active||active===only)&&sameDevice(confirmed,only)?only:null)
+  const selected=automatic||(choose?await choose(options):null)
   if(!selected)return null
+  let transferred=false
   if(!selected.is_active){
-    const confirmed=await activate(selected.id)
-    if(setup&&!confirmed)return null
+    const state=await activate(selected.id)
+    if(setup&&!state.confirmed)return null
+    transferred=state.transferred
   }
-  return target(selected.id)
+  return {player:remember(selected),transferred}
 }
 
 async function activate(id){
@@ -197,7 +217,7 @@ async function activate(id){
     const selected=(await api('me/player/devices'))?.devices?.find(d=>d?.id===id)
     if(selected?.is_restricted)throw Error('restricted')
     if(!selected)throw Error('transfer')
-    return selected.is_active===true
+    return {confirmed:selected.is_active===true,transferred:false}
   }
   let selected
   for(const delay of [150,350,700,1000]){
@@ -205,12 +225,12 @@ async function activate(id){
     const list=(await api('me/player/devices'))?.devices
     selected=list?.find(d=>d?.id===id)
     if(selected?.is_restricted)throw Error('restricted')
-    if(selected?.is_active)return true
+    if(selected?.is_active)return {confirmed:true,transferred:true}
   }
   // Some paused players remain listed as inactive. After an accepted transfer,
   // try the exact ID once if it is still reachable. Never fall back to a speaker.
   if(!selected)throw Error('transfer')
-  return false
+  return {confirmed:false,transferred:true}
 }
 
 // Keep the working player across playlists. An empty suffix is Spotify's active
@@ -222,9 +242,9 @@ export async function preparePlayer(choose){
   try{
     // Sign-in alone does not imply the account has a usable player. Never
     // send a song to test it or count an unconfirmed transfer as ready.
-    const suffix=await discover(choose,true)
-    if(suffix===null)return false
-    device=suffix
+    const found=await discover(choose,true)
+    if(!found)return false
+    device=confirmed=found.player
     return true
   }catch(e){
     if(e.message==='transfer')return false
@@ -233,33 +253,54 @@ export async function preparePlayer(choose){
     throw e
   }
 }
+const dormant403=e=>e.message==='403'&&e.reason!=='PREMIUM_REQUIRED'&&typeof e.detail==='string'&&/restriction violated/i.test(e.detail)
 export async function play(track,choose){
-  let suffix
+  let attempted
+  const prior=device
   try{
     if(device!==undefined){
       try{
-        await api('me/player/play'+device,{uris:[track.uri]})
+        await api('me/player/play'+device.suffix,{uris:[track.uri]})
         return true
       }catch(e){
-        // Only rediscover on a definite missing device, never an uncertain PUT.
-        if(e.message!=='404')throw e
+        // Only rediscover on a definite missing or dormant device, never an uncertain PUT.
+        if(e.message!=='404'&&!dormant403(e))throw e
         resetPlayer()
       }
     }
-    suffix=await discover(choose)
-    if(suffix===null)return false
-    await api('me/player/play'+suffix,{uris:[track.uri]})
-    device=suffix
+    const found=await discover(choose,false,prior)
+    if(!found)return false
+    attempted=found.player
+    try{
+      await api('me/player/play'+attempted.suffix,{uris:[track.uri]})
+    }catch(e){
+      if(!found.transferred||e.message!=='404')throw e
+      await wait(500)
+      await api('me/player/play'+attempted.suffix,{uris:[track.uri]})
+    }
+    device=confirmed=attempted
     return true
   }catch(e){
-    resetPlayer()
-    if(e.message==='404')throw Error(suffix===undefined?'discovery':suffix?'playerLost':'noPhone')
-    if(e.message==='403')throw Error('playDenied')
+    if(e.message==='404'){
+      resetPlayer()
+      throw Error(attempted===undefined?'discovery':attempted.suffix?'playerLost':'noPhone')
+    }
+    if(e.message==='403'){
+      if(attempted)resetPlayer()
+      throw Error('playDenied')
+    }
     throw e
   }
 }
 export async function pause(){
   if(device===undefined)return
-  try{await api('me/player/pause'+device,null)}
-  catch(e){resetPlayer();throw e}
+  try{await api('me/player/pause'+device.suffix,null)}
+  catch(e){
+    if(e.message==='404'||(e.message==='403'&&e.reason!=='PREMIUM_REQUIRED')){
+      // A failed pause can mean an idle player or a stale target.
+      const state=await api('me/player')
+      if(state===null||state?.is_playing===false)return
+    }
+    throw e
+  }
 }

@@ -42,6 +42,8 @@ with sync_playwright() as p:
  phone=dict(id='test',type='Smartphone',name='My iPhone',is_active=False)
  devices=[]
  fail_play=False
+ pause_status=204
+ player_state=None
  responses=[]
  # A second playlist with equal dates guarantees a ten-round draw.
  equal_years=[item(100+i,'Test',str(i)) for i in range(11)]
@@ -50,7 +52,10 @@ with sync_playwright() as p:
   url=route.request.url
   requests.append(url)
   if '/player/play' in url and fail_play:
-   route.fulfill(status=404)
+   route.fulfill(status=404,json=dict(error=dict(status=404,message='Device not found')))
+   return
+  if '/player/pause' in url and pause_status!=204:
+   route.fulfill(status=pause_status,json=dict(error=dict(status=pause_status,message='Player command failed: Restriction violated')))
    return
   if '/player/play' in url:played.append(route.request.post_data_json['uris'][0])
   if '/token' in url:route.fulfill(json=dict(access_token='fake',expires_in=3600))
@@ -63,7 +68,9 @@ with sync_playwright() as p:
    transfers.append(route.request.post_data_json)
    responses.extend([devices,[dict(phone,is_active=True)]])
    route.fulfill(status=204)
-  elif url.endswith('/me/player'):route.fulfill(status=204)
+  elif url.endswith('/me/player'):
+   if player_state is not None:route.fulfill(json=player_state)
+   else:route.fulfill(status=204)
   else:route.fulfill(status=204)
  t.route('https://api.spotify.com/**',api)
  t.route('https://accounts.spotify.com/api/token',api)
@@ -110,6 +117,24 @@ with sync_playwright() as p:
  assert t.locator('#list').is_visible()
  assert not played and not transfers
  snap('ready')
+ # Setup followed by playlist loading and first playback must target the confirmed phone,
+ # and an already-paused 403 on exit must keep Spotify ready for changing playlists.
+ devices=[]
+ t.locator('#list').select_option('xyz')
+ tap('load')
+ t.locator('[data-action=play]').wait_for()
+ assert not played and not transfers
+ tap('play')
+ t.locator('[data-action=pause]').wait_for()
+ assert requests[-1].endswith('/play?device_id=test') and len(played)==1
+ pause_status=403
+ player_state=dict(is_playing=False,device=dict(phone,is_active=False))
+ tap('exit')
+ t.get_by_text('Spotify connected and ready',exact=True).wait_for()
+ assert t.locator('#list').is_visible()
+ pause_status=204
+ player_state=None
+ played.clear()
  tap('logout')
  devices=[dict(id='other',type='Speaker',name='Kitchen',is_active=False),phone]
  requests.clear()
@@ -214,18 +239,44 @@ with sync_playwright() as p:
  t.get_by_text('Spotify est prêt',exact=True).wait_for()
  assert len(played)==15 and len(transfers)==1
  tap('load')
- # A real player loss during a match should still be recoverable.
+ # Advance into round 2, then verify a genuine mid-game player loss preserves
+ # the turn, never silently switches to another phone, and recovers cleanly.
+ t.locator('#list').wait_for(state='detached')
+ tap('play')
+ t.locator('[data-action=pause]').wait_for()
+ tap('lock')
+ t.locator('.answer').wait_for()
+ tap('next')
+ t.locator('button.round:is([data-action=left],[data-action=right]):not([disabled])').first.click()
+ preserved_round=t.locator('.art small').inner_text()
+ preserved_bounds=t.locator('[aria-live]').inner_text()
+ assert '2' in preserved_round
  devices=[dict(id='speaker',type='Speaker',is_active=False)]
  fail_play=True
  tap('play')
  t.get_by_text('Spotify ne détecte aucun téléphone',exact=False).wait_for()
  fail_play=False
- assert len(played)==15 and len(transfers)==1
+ assert len(played)==16 and len(transfers)==1
+ assert t.locator('.art small').inner_text()==preserved_round
+ assert t.locator('[aria-live]').inner_text()==preserved_bounds
  assert t.locator('[data-action=lock]').is_disabled()
  snap('recovery-fr')
  assert t.get_by_text('Ouvrir Spotify',exact=True).is_visible()
- # Model an iOS app switch without opening an external site. Only the explicit
- # shortcut should arm playback, once, on return to the same question.
+ # Even if another inactive phone is listed alone, never switch to it silently.
+ devices=[dict(phone,id='other',name='Other Phone',is_active=False)]
+ tap('play')
+ t.get_by_text('Où lancer la musique ?').wait_for()
+ t.get_by_text('Annuler',exact=True).click()
+ t.locator('dialog').wait_for(state='hidden')
+ t.wait_for_function("!document.querySelector('main').inert")
+ assert len(played)==16 and t.locator('.art small').inner_text()==preserved_round
+ # Repeat the loss to re-arm the recovery message, then model an iOS app switch.
+ # Only the explicit shortcut should arm playback, once, on return to the same question.
+ devices=[dict(id='speaker',type='Speaker',is_active=False)]
+ fail_play=True
+ tap('play')
+ t.get_by_text('Spotify ne détecte aucun téléphone',exact=False).wait_for()
+ fail_play=False
 
  switch_back()
  assert t.locator('#wake').is_visible()
@@ -245,7 +296,8 @@ with sync_playwright() as p:
  t.get_by_text('Where should we play?').wait_for()
  t.locator('dialog button[value="1"]').click()
  t.locator('[data-action=pause]').wait_for()
- assert len(played)==16 and transfers[-1]==dict(device_ids=['test'],play=False)
+ assert len(played)==17 and transfers[-1]==dict(device_ids=['test'],play=False)
+ assert '2' in t.locator('.art small').inner_text()
  assert t.locator('[data-action=lock]').is_enabled()
  assert not t.locator('#msg').inner_text()
  tap('exit')
