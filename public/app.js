@@ -27,7 +27,7 @@ function message(e){
     auth:t('Please reconnect to Spotify.','Reconnecte-toi à Spotify.'),
     short:t('Too few dated songs. Choose a playlist with at least 11 distinct, playable tracks with dates.','Pas assez de titres datés. Choisis une playlist avec au moins 11 titres différents, disponibles et datés.'),
     pause:t('Pause Spotify manually, then retry your action.','Mets Spotify en pause manuellement, puis réessaie.'),
-    device:t('Spotify couldn’t find an active player. Play a song on this phone, then come back and tap Play track.','Aucun lecteur Spotify actif. Lance un titre sur ce téléphone, puis reviens et touche Écouter.'),
+    device:t('Spotify couldn’t reach a player. Open Spotify on this phone, then return and tap Play track. If needed, start a song in Spotify first.','Lecteur introuvable. Ouvre Spotify sur ce téléphone, puis reviens et touche Écouter. Au besoin, lance d’abord un titre dans Spotify.'),
     restricted:t('Spotify can’t control this device. Choose this phone in Spotify, then try again.','Spotify ne peut pas contrôler cet appareil. Sélectionne ce téléphone dans Spotify et réessaie.'),
     playDenied:t('Spotify refused playback. Check Premium and the selected device in Spotify.','Spotify a refusé la lecture. Vérifie ton abonnement Premium et l’appareil sélectionné dans Spotify.'),
     '403':t('Check Premium, app access and playlist ownership.','Vérifie Premium, l’accès et le propriétaire de la playlist.'),
@@ -142,9 +142,27 @@ function rules(){
  'Nova joue avant toi. Chaque frise évolue séparément. Si Nova possède déjà ton titre, un autre lui est attribué. Objectif 10 points. Égalité si vous y arrivez ensemble.')+'</p><form method="dialog"><button class="primary">'+t('Got it','Compris')+'</button></form>'
  dialog.showModal()
 }
+function chooseDevice(options){
+ dialog.returnValue=''
+ dialog.innerHTML=`<h2 id="device-title">${t('Where should we play?','Où lancer la musique ?')}</h2>
+ <form method="dialog" class="players">${options.map((d,i)=>
+   `<button value="${i}">${esc(d.name||d.type||'Spotify')}${d.is_active?' · '+t('Active','Actif'):''}</button>`).join('')}
+ <button class="id-link" value="">${t('Cancel','Annuler')}</button></form>`
+ dialog.setAttribute('aria-labelledby','device-title')
+ return new Promise(resolve=>{
+   dialog.addEventListener('close',()=>{
+     dialog.removeAttribute('aria-labelledby')
+     resolve(options[dialog.returnValue])
+   },{once:true})
+   dialog.showModal()
+ })
+}
 async function play(){
- await spotify.play(game.track)
- heard=playing=true
+ const button=$('[data-action=play]'), previous=button.textContent
+ button.textContent=t('Connecting…','Connexion…')
+ try{
+   if(await spotify.play(game.track,chooseDevice))heard=playing=true
+ }finally{button.textContent=previous}
 }
 async function stop(){
  if(playing){
@@ -219,7 +237,7 @@ main.onclick=e=>{
  if(k)run(()=>act(k))
 }
 $('#lang').onclick=()=>{if(!busy){fr=!fr;localStorage.lang=fr?'fr':'en';draw()}}
-$('#help').onclick=rules
+$('#help').onclick=()=>{if(!busy)rules()}
 main.addEventListener('click',e=>{if(e.target.id==='uri')e.target.select()})
 main.oninput=e=>{
  const el=e.target

@@ -1,8 +1,8 @@
 """Run while the local preview is on port 3000. Requires Python Playwright and Chromium."""
 from playwright.sync_api import sync_playwright
-import os
+import os, json
 with sync_playwright() as p:
- b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM','/usr/bin/chromium'))
+ b=p.webkit.launch() if os.getenv('WEBKIT') else p.chromium.launch(executable_path=os.environ.get('CHROMIUM','/usr/bin/chromium'))
  t=b.new_page(viewport={'width':390,'height':844},locale='en-CA')
  t.set_default_timeout(4500)
  errors=[]
@@ -30,6 +30,10 @@ with sync_playwright() as p:
  rows.extend([item(15,'Unknown','Unmatched'),item(16,'Queen','Bohemian Rhapsody')])
  requests=[]
  played=[]
+ transfers=[]
+ phone=dict(id='test',type='Smartphone',name='My iPhone',is_active=False)
+ devices=[dict(id='other',type='Speaker',name='Kitchen',is_active=False),phone]
+ responses=[]
  def api(route):
   url=route.request.url
   requests.append(url)
@@ -37,10 +41,13 @@ with sync_playwright() as p:
   if '/token' in url:route.fulfill(json=dict(access_token='fake',expires_in=3600))
   elif '/me/playlists' in url:route.fulfill(json=dict(items=[dict(name='My playlist',id='abc')]))
   elif '/items' in url:route.fulfill(json=dict(items=rows))
-  elif url.endswith('/me/player'):
-   # Spotify can stop reporting the paused player between turns.
-   if played:route.fulfill(status=204)
-   else:route.fulfill(json=dict(device=dict(id='test')))
+  elif url.endswith('/me/player/devices'):
+   route.fulfill(json=dict(devices=responses.pop(0) if responses else devices))
+  elif url.endswith('/me/player') and route.request.method=='PUT':
+   transfers.append(route.request.post_data_json)
+   responses.extend([devices,[dict(phone,is_active=True)]])
+   route.fulfill(status=204)
+  elif url.endswith('/me/player'):route.fulfill(status=204)
   else:route.fulfill(status=204)
  t.route('https://api.spotify.com/**',api)
  t.route('https://accounts.spotify.com/api/token',api)
@@ -54,7 +61,10 @@ with sync_playwright() as p:
   assert query['code_challenge_method']==['S256']
   attempts.append(query['client_id'][0])
   result='error=access_denied' if len(attempts)==1 else 'code=test'
-  route.fulfill(status=302,headers={'Location':query['redirect_uri'][0]+'?'+result+'&state='+query['state'][0]})
+  destination=query['redirect_uri'][0]+'?'+result+'&state='+query['state'][0]
+  if os.getenv('WEBKIT'): # Playwright WebKit cannot fulfill a route with HTTP 302.
+   route.fulfill(content_type='text/html',body=f'<script>location.replace({json.dumps(destination)})</script>')
+  else:route.fulfill(status=302,headers={'Location':destination})
  t.route('https://accounts.spotify.com/authorize**',authorize)
  t.locator('#client').fill('short')
  tap('connect')
@@ -96,7 +106,10 @@ with sync_playwright() as p:
  assert 'MYSTERY TRACK' in t.locator('main').inner_text().upper()
  assert t.locator('[data-action=lock]').is_disabled()
  snap('guess')
+ assert not transfers and not played
  tap('play')
+ t.get_by_text('Connecting…').wait_for()
+ assert t.locator('[data-action=lock]').is_disabled()
  t.locator('[data-action=pause]').wait_for()
  t.mouse.move(145,200);t.mouse.down();t.mouse.move(265,200,steps=6);t.mouse.up()
  assert 'After ' in t.locator('main').inner_text()
@@ -126,9 +139,37 @@ with sync_playwright() as p:
  assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
  snap('connected-fr')
  assert len(played)==4 and played[1]==played[2]
- assert sum(url.endswith('/me/player') for url in requests)==1
+ assert transfers==[dict(device_ids=['test'],play=False)]
+ assert sum(url.endswith('/me/player/devices') for url in requests)==3
  assert sum(url.endswith('/play?device_id=test') for url in requests)==4
  assert sum(url.endswith('/pause?device_id=test') for url in requests)==4
+ # Multiple phones, cancellation, no usable device, then retry on the same round.
+ devices=[phone,dict(phone,id='second',name='Other <phone> & friends')]
+ tap('load')
+ tap('play')
+ t.get_by_text('Où lancer la musique ?').wait_for()
+ assert t.get_by_text('Other <phone> & friends',exact=True).is_visible()
+ assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+ snap('devices-fr')
+ t.get_by_text('Annuler',exact=True).click()
+ t.locator('dialog').wait_for(state='hidden')
+ assert t.locator('[data-action=lock]').is_disabled()
+ devices=[dict(id='speaker',type='Speaker',is_active=False)]
+ tap('play')
+ t.get_by_text('Lecteur introuvable.',exact=False).wait_for()
+ assert len(played)==4 and len(transfers)==1
+ assert t.locator('[data-action=lock]').is_disabled()
+ devices=[dict(phone,id='second'),phone]
+ t.locator('#lang').click()
+ tap('play')
+ t.get_by_text('Where should we play?').wait_for()
+ t.locator('dialog button[value="1"]').click()
+ t.locator('[data-action=pause]').wait_for()
+ assert len(played)==5 and transfers[-1]==dict(device_ids=['test'],play=False)
+ assert t.locator('[data-action=lock]').is_enabled()
+ assert not t.locator('#msg').inner_text()
+ tap('exit')
+ t.locator('[data-action=load]').wait_for()
  assert attempts==['a'*32,'a'*32,'b'*32]
  assert t.evaluate('localStorage.clientId')=='b'*32
  assert 'fake' not in t.evaluate('JSON.stringify([localStorage,sessionStorage])')

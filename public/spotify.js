@@ -103,29 +103,75 @@ export async function tracks(id){
   if(deck.length<11)throw Error('short')
   return deck
 }
-// Keep a successful target across pauses. Spotify can return 204 for a paused
-// player. An empty suffix asks Spotify for the active device, never a random one.
+// Connect exposes a device type, not a link between this browser and the phone.
+// Only select an inactive device automatically when it's the sole available phone.
+const phone=d=>d.type?.toLowerCase()==='smartphone'
+const target=id=>id?'?device_id='+encodeURIComponent(id):''
+async function discover(choose){
+  let devices=(await api('me/player/devices'))?.devices?.filter(Boolean)||[]
+  if(!devices.length){
+    // Some players are missing from Connect's list. Preserve active-player support.
+    const current=(await api('me/player'))?.device
+    if(!current)return ''
+    devices=[{...current,is_active:true}]
+  }
+  const active=devices.find(d=>d.is_active)
+  const options=devices.filter(d=>!d.is_restricted&&(d.is_active||(phone(d)&&d.id)))
+  if(!options.length){
+    if(active?.is_restricted||devices.some(d=>phone(d)&&d.is_restricted))throw Error('restricted')
+    throw Error('device')
+  }
+  const only=options.length===1&&options[0]
+  const automatic=only&&(!only.type||phone(only))&&(!active||active===only)
+  const selected=automatic?only:await choose(options)
+  if(!selected)return null
+  if(!selected.is_active)await activate(selected.id)
+  return target(selected.id)
+}
+
+async function activate(id){
+  // A successful transfer can precede the actual switch. Wait for Connect
+  // before starting the mystery track. Never request resuming the old queue.
+  await api('me/player',{device_ids:[id],play:false})
+  let selected
+  for(const delay of [150,350,700,1000]){
+    await new Promise(resolve=>setTimeout(resolve,delay))
+    const list=(await api('me/player/devices'))?.devices
+    selected=list?.find(d=>d?.id===id)
+    if(selected?.is_restricted)throw Error('restricted')
+    if(selected?.is_active)return
+  }
+  // Some paused players remain listed as inactive. After an accepted transfer,
+  // try the exact ID once if it is still reachable. Never fall back to a speaker.
+  if(!selected)throw Error('device')
+}
+
+// Keep the working player across turns. An empty suffix is Spotify's active
+// player. Undefined means we haven't selected a device for this match yet.
 export function resetPlayer(){device=undefined}
-export async function play(track){
-  let target=device
-  if(target===undefined){
-    const active=(await api('me/player'))?.device
-    if(active?.is_restricted)throw Error('restricted')
-    target=active?.id?'?device_id='+encodeURIComponent(active.id):''
-  }
-  // Only a missing device merits a retry. Never repeat an uncertain command.
-  for(const suffix of target?[target,'']:['']){
-    try{
-      await api('me/player/play'+suffix,{uris:[track.uri]})
-      device=suffix
-      return
-    }catch(e){
-      resetPlayer()
-      if(e.message==='403')throw Error('playDenied')
-      if(e.message!=='404')throw e
+export async function play(track,choose){
+  try{
+    if(device!==undefined){
+      try{
+        await api('me/player/play'+device,{uris:[track.uri]})
+        return true
+      }catch(e){
+        // Only rediscover on a definite missing device, never an uncertain PUT.
+        if(e.message!=='404')throw e
+        resetPlayer()
+      }
     }
+    const suffix=await discover(choose)
+    if(suffix===null)return false
+    await api('me/player/play'+suffix,{uris:[track.uri]})
+    device=suffix
+    return true
+  }catch(e){
+    resetPlayer()
+    if(e.message==='404')throw Error('device')
+    if(e.message==='403')throw Error('playDenied')
+    throw e
   }
-  throw Error('device')
 }
 export async function pause(){
   if(device===undefined)return
